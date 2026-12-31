@@ -107,6 +107,7 @@
                 helloGoa = s.hello-goa;
                 sculptTelegram = s.sculpt-telegram;
                 nixGenode = s.nix-genode;
+                zfsGenode = s.zfs-genode;
               };
             };
           in
@@ -190,6 +191,13 @@
               nixGenodeDeps = s.nix-genode-deps;
             };
 
+            zfs-genode = import ./nix/zfs-genode.nix {
+              pkgs = final;
+              inherit (s) genodeStdenv;
+            };
+
+            libzpool-genode = s.zfs-genode.libzpoolGenode;
+
             sculpt-nix-selfhost-test = import ./nix/sculpt-nix-selfhost-test.nix {
               pkgs = final;
               genodeSrc = genode;
@@ -199,6 +207,15 @@
               nixGenode = s.nix-genode;
               infuseSrc = infuse;
               nixpkgsSrc = nixpkgs;
+            };
+
+            sculpt-zfs-test = import ./nix/sculpt-zfs-test.nix {
+              pkgs = final;
+              genodeSrc = genode;
+              genodeToolchain = s.genode-toolchain-x86;
+              genodeContrib = s.genode-contrib;
+              sculptDesktopDepot = s.sculpt-desktop-depot;
+              zfsGenode = s.zfs-genode;
             };
 
             appvm-telegram = appvmLib.mkAppVm {
@@ -240,6 +257,7 @@
                 helloGoa = s.hello-goa;
                 sculptTelegram = s.sculpt-telegram;
                 nixGenode = s.nix-genode;
+                zfsGenode = s.zfs-genode;
               };
               modules = [ ./examples/sculpt-config/desktop.nix ];
             };
@@ -342,7 +360,7 @@
         '';
       };
 
-      # Target exercising all 18 SixOS services + deep infuse.nix capability route override
+      # Target exercising all 20 SixOS services + deep infuse.nix capability route override
       allServicesTarget = sculpt.mkSculptTarget {
         infusions = [
           (import ./examples/sculpt-config/sixos-desktop.nix)
@@ -352,9 +370,11 @@
               "vbox7-telegram"
               "mesa-gears"
               "pdf-view"
+              "zfs"
             ];
             svcs.sculpt-telegram.child.connect.nic.child.__assign = "network";
             svcs.nix.child.connect.nic.child.__assign = "network";
+            svcs.zfs.child.connect.fs.child.__assign = "default_fs_rw";
           }
         ];
       };
@@ -408,10 +428,13 @@
           sculpt-telegram
           nix-genode-deps
           nix-genode
+          libzpool-genode
+          zfs-genode
           appvm-telegram
           goa
           ;
         sculpt-nix-selfhost-test = sculpt.sculpt-nix-selfhost-test.image;
+        sculpt-zfs-test = sculpt.sculpt-zfs-test.image;
         default = sculpt.sculpt-desktop;
       };
 
@@ -435,6 +458,11 @@
           type = "app";
           program = "${sculpt.sculpt-nix-selfhost-test.runner}/bin/sculpt-nix-selfhost-test";
           meta.description = "Boot Sculpt OS (base-hw) in QEMU and build a Sculpt system closure natively with Nix 2.35";
+        };
+        sculpt-zfs-test = {
+          type = "app";
+          program = "${sculpt.sculpt-zfs-test.runner}/bin/sculpt-zfs-test";
+          meta.description = "Boot Sculpt OS (base-hw) in QEMU and run native OpenZFS 2.4.5 pool/dataset/snapshot/import self-test";
         };
         gen-ports-lock = {
           type = "app";
@@ -463,11 +491,27 @@
           schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
         };
 
+        hid-nixos-desktop-preset = sculpt.hid.checkHID {
+          inherit pkgs;
+          genodeSrc = genode;
+          name = "nixos-desktop-apps-preset";
+          hidText = sculptConfigurations.desktop.config.system.build.extraPresets.desktop_apps;
+          schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
+        };
+
         hid-sixos-desktop = sculpt.hid.checkHID {
           inherit pkgs;
           genodeSrc = genode;
           name = "sixos-desktop-deploy";
           hidText = sculptTargets.desktop.deployHid;
+          schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
+        };
+
+        hid-sixos-desktop-preset = sculpt.hid.checkHID {
+          inherit pkgs;
+          genodeSrc = genode;
+          name = "sixos-desktop-apps-preset";
+          hidText = sculptTargets.desktop.extraPresets.desktop_apps;
           schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
         };
 
@@ -482,7 +526,7 @@
         hid-all-services = sculpt.hid.checkHID {
           inherit pkgs;
           genodeSrc = genode;
-          name = "all-18-services-deploy";
+          name = "all-20-services-deploy";
           hidText = allServicesTarget.deployHid;
           schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
         };
@@ -517,6 +561,23 @@
             ''
               python3 "${./scripts/check-genode-elf.py}" \
                 "${sculpt.nix-genode}/bin/nix" \
+                "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
+              touch "$out"
+            '';
+
+        zfs-genode-runtime = sculpt.zfs-genode.validatedRuntime;
+
+        zfs-genode-elf =
+          pkgs.runCommand "check-zfs-genode-elf"
+            {
+              nativeBuildInputs = with pkgs; [
+                binutils
+                python3
+              ];
+            }
+            ''
+              python3 "${./scripts/check-genode-elf.py}" \
+                "${sculpt.zfs-genode}/bin/zfs_sculpt" \
                 "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
               touch "$out"
             '';

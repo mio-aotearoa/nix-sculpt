@@ -19,65 +19,28 @@ let
       sculptVersion = "26.10";
 
       # Build declarative Sculpt HID `deploy` document from module options
-      deployChildrenNodes = lib.mapAttrsToList (
-        name: child:
-        let
-          baseAttrs =
-            lib.optionalAttrs (child.pkg != null) { pkg = child.pkg; }
-            // lib.optionalAttrs (child.version != null) { version = child.version; }
-            // lib.optionalAttrs (child.priority != null) { priority = child.priority; }
-            // lib.optionalAttrs (child.ram != null) { ram = child.ram; }
-            // lib.optionalAttrs (child.caps != null) { caps = child.caps; }
-            // child.extraAttrs;
-        in
-        {
-          tag = "child";
-          inherit name;
-          attrs = baseAttrs;
-          children = hid.mkConnectNode child.connect ++ hid.mkProvidesNode child.provides ++ child.children;
-          raw = child.rawBody;
-        }
-      ) cfg.deploy.children;
-
-      deployOptionNodes = [
-        {
-          tag = "option";
-          name = "board";
-          attrs = {
-            required = true;
-          };
-        }
-        {
-          tag = "option";
-          name = "sculpt";
-          attrs = {
-            required = true;
-          };
-        }
-        {
-          tag = "option";
-          name = "managed";
-          attrs = {
-            required = true;
-          };
-        }
-      ]
-      ++ map (opt: {
-        tag = "option";
-        name = opt;
-      }) cfg.deploy.options;
-
       generatedDeployHid =
         if cfg.deploy.raw != null then
           cfg.deploy.raw
         else
-          hid.toHID {
-            root = "deploy";
-            attrs = {
-              info = "Declarative nix-sculpt deployment (${cfg.hostName})";
-            };
-            children = deployOptionNodes ++ deployChildrenNodes;
+          hid.mkDeployHID {
+            info = "Declarative nix-sculpt deployment (${cfg.hostName})";
+            options = cfg.deploy.options;
+            children = cfg.deploy.children;
           };
+
+      # Render structured Nix presets (`{ info?, options?, children? }`) or pass through raw HID strings
+      renderedExtraPresets = lib.mapAttrs (
+        name: preset:
+        if builtins.isString preset then
+          preset
+        else
+          hid.mkDeployHID {
+            info = preset.info or name;
+            options = preset.options or [ ];
+            children = preset.children or { };
+          }
+      ) cfg.extraPresets;
 
       # Generate custom `.sculpt` scenario file (like repos/gems/sculpt/default-pc.sculpt)
       generatedSculptSpec = ''
@@ -133,7 +96,7 @@ let
         sculptProfileName = cfg.hostName;
         sculptProfileContent = generatedSculptSpec;
         deployHidContent = generatedDeployHid;
-        extraPresets = cfg.extraPresets;
+        extraPresets = renderedExtraPresets;
         extraDepotPackages = cfg.packages;
       };
 
@@ -280,9 +243,9 @@ let
         };
 
         extraPresets = lib.mkOption {
-          type = lib.types.attrsOf lib.types.lines;
+          type = lib.types.attrsOf (lib.types.either lib.types.lines lib.types.attrs);
           default = { };
-          description = "Additional custom deploy presets (HID format) written to repos/gems/sculpt/deploy/<name>.";
+          description = "Additional custom deploy presets written to repos/gems/sculpt/deploy/<name> (structured `{ info, options, children }` attrset or raw HID string).";
         };
 
         depot = {
@@ -350,6 +313,11 @@ let
                     type = lib.types.nullOr lib.types.str;
                     default = null;
                     description = "Depot package path (e.g., genodelabs/pkg/sticks_blue_backdrop).";
+                  };
+                  binary = lib.mkOption {
+                    type = lib.types.nullOr lib.types.str;
+                    default = null;
+                    description = "Built-in Sculpt runtime binary name (e.g., terminal).";
                   };
                   version = lib.mkOption {
                     type = lib.types.nullOr lib.types.str;
@@ -447,12 +415,18 @@ let
           readOnly = true;
           description = "Generated Sculpt 26.10 HID deploy configuration text.";
         };
+        extraPresets = lib.mkOption {
+          type = lib.types.attrsOf lib.types.lines;
+          readOnly = true;
+          description = "Rendered Sculpt 26.10 HID text for all extraPresets.";
+        };
       };
 
       config.system.build = {
         image = sculptImage;
         inherit toplevel;
         deployHid = generatedDeployHid;
+        extraPresets = renderedExtraPresets;
       };
     };
 

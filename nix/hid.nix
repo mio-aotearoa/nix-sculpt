@@ -137,6 +137,77 @@ let
         }
       ];
 
+  # Convert a structured child spec `{ name, pkg?, binary?, ... }` into a HID `+ child` node.
+  mkChildNode =
+    c:
+    let
+      baseAttrs =
+        lib.optionalAttrs ((c.pkg or null) != null) { pkg = c.pkg; }
+        // lib.optionalAttrs ((c.binary or null) != null) { binary = c.binary; }
+        // lib.optionalAttrs ((c.version or null) != null) { version = c.version; }
+        // lib.optionalAttrs ((c.priority or null) != null) { priority = c.priority; }
+        // lib.optionalAttrs ((c.ram or null) != null) { ram = c.ram; }
+        // lib.optionalAttrs ((c.caps or null) != null) { caps = c.caps; }
+        // (c.extraAttrs or { });
+    in
+    {
+      tag = "child";
+      inherit (c) name;
+      attrs = baseAttrs;
+      children =
+        mkConnectNode (c.connect or { }) ++ mkProvidesNode (c.provides or [ ]) ++ (c.children or [ ]);
+      raw = c.rawBody or null;
+    };
+
+  # Render a complete Sculpt 26.10 `deploy` HID document from structured Nix options & children.
+  # `children` may be either an attrset `{ <name> = { pkg = ...; ... }; }` or a list of `{ name = ...; ... }`.
+  mkDeployHID =
+    {
+      info ? null,
+      options ? [ ],
+      children ? [ ],
+      includeBaseOptions ? true,
+    }:
+    let
+      baseOptionNodes = lib.optionals includeBaseOptions [
+        {
+          tag = "option";
+          name = "board";
+          attrs = {
+            required = true;
+          };
+        }
+        {
+          tag = "option";
+          name = "sculpt";
+          attrs = {
+            required = true;
+          };
+        }
+        {
+          tag = "option";
+          name = "managed";
+          attrs = {
+            required = true;
+          };
+        }
+      ];
+      extraOptionNodes = map (opt: {
+        tag = "option";
+        name = opt;
+      }) (lib.unique options);
+      childList =
+        if builtins.isAttrs children then
+          lib.mapAttrsToList (name: c: c // { inherit name; }) children
+        else
+          children;
+    in
+    toHID {
+      root = "deploy";
+      attrs = lib.optionalAttrs (info != null) { inherit info; };
+      children = baseOptionNodes ++ extraOptionNodes ++ map mkChildNode childList;
+    };
+
   # Render a Sculpt `pkg` `runtime` HID document from structured Nix attributes.
   mkRuntimeHID =
     {
@@ -235,6 +306,8 @@ in
     toHID
     mkConnectNode
     mkProvidesNode
+    mkChildNode
+    mkDeployHID
     mkRuntimeHID
     checkHID
     ;

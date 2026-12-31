@@ -1,0 +1,80 @@
+--- a/lib/libzpool/kernel.c
++++ b/lib/libzpool/kernel.c
+@@ -1291,6 +1291,22 @@
+ 	 * system calls so that the process can be killed in between.
+ 	 * This is used by ztest to simulate realistic failure modes.
+ 	 */
++#ifdef __GENODE_ZFS__
++	(void)ashift;
++	(void)sectors;
++	(void)split;
++	done = 0;
++	rc = 0;
++	while ((size_t)done < count) {
++		rc = pwrite64(fp->f_fd, (const char *)buf + done,
++		    count - (size_t)done, pos + done);
++		if (rc <= 0)
++			break;
++		done += rc;
++	}
++	if (rc > 0)
++		rc = 0;
++#else
+ 	sectors = count >> ashift;
+ 	split = (sectors > 0 ? rand() % sectors : 0) << ashift;
+ 	rc = pwrite64(fp->f_fd, buf, split, pos);
+@@ -1299,6 +1315,7 @@
+ 		rc = pwrite64(fp->f_fd, (char *)buf + split,
+ 		    count - split, pos + split);
+ 	}
++#endif
+ #ifdef __linux__
+ 	if (rc == -1 && errno == EINVAL) {
+ 		/*
+@@ -1370,7 +1387,21 @@
+ {
+ 	ssize_t rc;
+ 
++#ifdef __GENODE_ZFS__
++	ssize_t total = 0;
++	rc = 0;
++	while ((size_t)total < count) {
++		rc = pread64(fp->f_fd, (char *)buf + total,
++		    count - (size_t)total, off + total);
++		if (rc <= 0)
++			break;
++		total += rc;
++	}
++	if (rc >= 0)
++		rc = total;
++#else
+ 	rc = pread64(fp->f_fd, buf, count, off);
++#endif
+ 	if (rc < 0) {
+ #ifdef __linux__
+ 		/*
+--- a/lib/libzutil/zutil_import.c
++++ b/lib/libzutil/zutil_import.c
+@@ -951,9 +951,22 @@
+ 		uint64_t state, guid, txg;
+ 		off_t offset = label_offset(size, l) + VDEV_SKIP_SIZE;
+ 
++#ifdef __GENODE_ZFS__
++		size_t done = 0;
++		while (done < sizeof (vdev_phys_t)) {
++			ssize_t n = pread64(fd, (char *)label + done,
++			    sizeof (vdev_phys_t) - done, offset + (off_t)done);
++			if (n <= 0)
++				break;
++			done += (size_t)n;
++		}
++		if (done != sizeof (vdev_phys_t))
++			continue;
++#else
+ 		if (pread64(fd, label, sizeof (vdev_phys_t),
+ 		    offset) != sizeof (vdev_phys_t))
+ 			continue;
++#endif
+ 
+ 		if (nvlist_unpack(label->vp_nvlist,
+ 		    sizeof (label->vp_nvlist), config, 0) != 0)

@@ -112,71 +112,12 @@ let
   deployOptions = lib.unique (lib.concatMap (s: s.options or [ ]) activeSvcs);
   packages = lib.unique (lib.concatMap (s: s.goaPackages or [ ]) activeSvcs);
 
-  deployOptionNodes = [
-    {
-      tag = "option";
-      name = "board";
-      attrs = {
-        required = true;
-      };
-    }
-    {
-      tag = "option";
-      name = "sculpt";
-      attrs = {
-        required = true;
-      };
-    }
-    {
-      tag = "option";
-      name = "managed";
-      attrs = {
-        required = true;
-      };
-    }
-  ]
-  ++ map (opt: {
-    tag = "option";
-    name = opt;
-  }) deployOptions;
-
-  deployChildNodes = lib.concatMap (
-    s:
-    if (s.child or null) == null then
-      [ ]
-    else
-      let
-        c = s.child;
-        baseAttrs =
-          lib.optionalAttrs ((c.pkg or null) != null) { pkg = c.pkg; }
-          // lib.optionalAttrs ((c.binary or null) != null) { binary = c.binary; }
-          // lib.optionalAttrs ((c.version or null) != null) { version = c.version; }
-          // lib.optionalAttrs ((c.priority or null) != null) { priority = c.priority; }
-          // lib.optionalAttrs ((c.ram or null) != null) { ram = c.ram; }
-          // lib.optionalAttrs ((c.caps or null) != null) { caps = c.caps; }
-          // (c.extraAttrs or { });
-        structuredChildren =
-          hid.mkConnectNode (c.connect or { })
-          ++ hid.mkProvidesNode (c.provides or [ ])
-          ++ (c.children or [ ]);
-      in
-      [
-        {
-          tag = "child";
-          name = c.name or s.name;
-          attrs = baseAttrs;
-          children = structuredChildren;
-          raw = c.rawBody or null;
-        }
-      ]
-  ) activeSvcs;
-
-  deployHid = hid.toHID {
-    root = "deploy";
-    attrs = {
-      info = "Self-hosted Sculpt OS system closure built natively on ${builtins.currentSystem}";
-    };
-    children = deployOptionNodes ++ deployChildNodes;
+  deployHid = hid.mkDeployHID {
+    info = "Self-hosted Sculpt OS system closure built natively on ${builtins.currentSystem}";
+    options = deployOptions;
+    children = lib.concatMap (
+      s: if (s.child or null) == null then [ ] else [ (s.child // { name = s.child.name or s.name; }) ]
+    ) activeSvcs;
   };
 
   sculptSpec = ''

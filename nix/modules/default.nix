@@ -34,6 +34,7 @@ let
           tag = "child";
           inherit name;
           attrs = baseAttrs;
+          children = hid.mkConnectNode child.connect ++ hid.mkProvidesNode child.provides ++ child.children;
           raw = child.rawBody;
         }
       ) cfg.deploy.children;
@@ -370,6 +371,21 @@ let
                     type = lib.types.attrsOf lib.types.anything;
                     default = { };
                   };
+                  connect = lib.mkOption {
+                    type = lib.types.attrsOf lib.types.anything;
+                    default = { };
+                    description = "Structured capability routing map rendered as `+ connect`.";
+                  };
+                  provides = lib.mkOption {
+                    type = lib.types.listOf lib.types.str;
+                    default = [ ];
+                    description = "Structured provided services rendered as `+ provides`.";
+                  };
+                  children = lib.mkOption {
+                    type = lib.types.listOf lib.types.attrs;
+                    default = [ ];
+                    description = "Additional structured HID child nodes (e.g. `+ config`).";
+                  };
                   rawBody = lib.mkOption {
                     type = lib.types.nullOr lib.types.lines;
                     default = null;
@@ -448,5 +464,5 @@ let
     };
 in
 {
-  inherit sculptSystem hid;
+  inherit sculptSystem baseModule hid;
 }

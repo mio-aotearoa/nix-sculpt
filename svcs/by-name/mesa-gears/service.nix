@@ -9,11 +9,16 @@
   child = {
     name = "mesa_gears";
     pkg = "mesa_gears";
-    rawBody = ''
-      + connect
-        + gui | + child wm
-        + gpu | + child black_hole
-        + rom mesa_gpu.lib.so | + child mesa_cpu
-    '';
+    connect = {
+      gui = {
+        child = "wm";
+      };
+      gpu = {
+        child = "black_hole";
+      };
+      "rom mesa_gpu.lib.so" = {
+        child = "mesa_cpu";
+      };
+    };
   };
 }

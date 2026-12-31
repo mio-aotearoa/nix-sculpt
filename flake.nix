@@ -30,55 +30,6 @@
     }:
     let
       system = "x86_64-linux";
-      pkgs = import nixpkgs { inherit system; };
-      hostTools = import ./nix/host-tools.nix { inherit pkgs; };
-
-      genode-toolchain-x86 = import ./nix/genode-toolchain.nix {
-        inherit pkgs;
-        genodeSrc = genode;
-        platform = "x86";
-      };
-
-      genode-qt6-tools = import ./nix/genode-qt6-tools.nix {
-        inherit pkgs;
-      };
-
-      tdlib-genode = import ./nix/tdlib-genode.nix {
-        inherit pkgs;
-        genodeToolchain = genode-toolchain-x86;
-        sculptDepot = sculpt-desktop-depot;
-      };
-
-      sculpt-telegram = import ./nix/sculpt-telegram.nix {
-        inherit pkgs;
-        genodeSrc = genode;
-        genodeToolchain = genode-toolchain-x86;
-        genodeQt6Tools = genode-qt6-tools;
-        sculptDepot = sculpt-desktop-depot;
-        tdlibGenode = tdlib-genode;
-      };
-
-      appvmLib = import ./nix/appvm.nix {
-        inherit pkgs nixpkgs system;
-      };
-
-      appvm-telegram = appvmLib.mkAppVm {
-        name = "telegram";
-        apps = p: [ p.telegram-desktop ];
-        autoStartCmd = "Telegram";
-      };
-
-      genode-contrib = import ./nix/genode-contrib.nix {
-        inherit pkgs;
-        genodeSrc = genode;
-      };
-
-      sculpt-depot = import ./nix/sculpt-depot.nix {
-        inherit pkgs;
-        genodeSrc = genode;
-        genodeToolchain = genode-toolchain-x86;
-        genodeContrib = genode-contrib;
-      };
 
       desktopPkgNames = [
         "themed_wm"
@@ -113,155 +64,239 @@
         "vbox7"
       ];
 
-      sculpt-desktop-depot = import ./nix/sculpt-depot.nix {
-        inherit pkgs;
-        genodeSrc = genode;
-        genodeToolchain = genode-toolchain-x86;
-        genodeContrib = genode-contrib;
-        genodeQt6Tools = genode-qt6-tools;
-        pnameSuffix = "-desktop";
-        extraArchives = map (p: "genodelabs/pkg/x86_64/${p}") desktopPkgNames;
+      # First-class Nixpkgs overlay exposing the entire Sculpt OS / Genode package set
+      # and builders under `pkgs.sculpt` (composable via `overrideScope`).
+      overlay = final: _prev: {
+        sculpt = final.lib.makeScope final.newScope (
+          s:
+          let
+            hostTools = import ./nix/host-tools.nix { pkgs = final; };
+            hid = import ./nix/hid.nix { inherit (final) lib; };
+
+            goaLib = import ./nix/goa.nix {
+              pkgs = final;
+              goaSrc = goa;
+              genodeSrc = genode;
+              genodeToolchain = s.genode-toolchain-x86;
+              sculptDepot = "${s.sculpt-desktop-depot}/depot";
+            };
+
+            appvmLib = import ./nix/appvm.nix {
+              pkgs = final;
+              inherit nixpkgs system;
+            };
+
+            sculptModules = import ./nix/modules/default.nix {
+              pkgs = final;
+              inherit goaLib;
+              genodeSrc = genode;
+              genodeToolchain = s.genode-toolchain-x86;
+              genodeContrib = s.genode-contrib;
+              sculptDepot = s.sculpt-depot;
+            };
+
+            sixosLib = import ./nix/sixos.nix {
+              pkgs = final;
+              inherit goaLib;
+              infuseSrc = infuse;
+              genodeSrc = genode;
+              genodeToolchain = s.genode-toolchain-x86;
+              genodeContrib = s.genode-contrib;
+              sculptDepot = s.sculpt-desktop-depot;
+              extraScope = {
+                helloGoa = s.hello-goa;
+                sculptTelegram = s.sculpt-telegram;
+              };
+            };
+          in
+          {
+            inherit
+              hostTools
+              hid
+              goaLib
+              appvmLib
+              sculptModules
+              sixosLib
+              ;
+            inherit (goaLib) goa buildGoaPackage;
+            inherit (appvmLib) mkAppVm;
+            inherit (sculptModules) sculptSystem baseModule;
+            inherit (sixosLib) infuse loadServicesDir resolveServiceGraph;
+            mkSculptTarget = sixosLib.mkTarget;
+
+            genode-toolchain-x86 = import ./nix/genode-toolchain.nix {
+              pkgs = final;
+              genodeSrc = genode;
+              platform = "x86";
+            };
+
+            genode-qt6-tools = import ./nix/genode-qt6-tools.nix {
+              pkgs = final;
+            };
+
+            genode-contrib = import ./nix/genode-contrib.nix {
+              pkgs = final;
+              genodeSrc = genode;
+            };
+
+            sculpt-depot = import ./nix/sculpt-depot.nix {
+              pkgs = final;
+              genodeSrc = genode;
+              genodeToolchain = s.genode-toolchain-x86;
+              genodeContrib = s.genode-contrib;
+            };
+
+            sculpt-desktop-depot = import ./nix/sculpt-depot.nix {
+              pkgs = final;
+              genodeSrc = genode;
+              genodeToolchain = s.genode-toolchain-x86;
+              genodeContrib = s.genode-contrib;
+              genodeQt6Tools = s.genode-qt6-tools;
+              pnameSuffix = "-desktop";
+              extraArchives = map (p: "genodelabs/pkg/x86_64/${p}") desktopPkgNames;
+            };
+
+            genodeStdenv = import ./nix/genode-stdenv.nix {
+              pkgs = final;
+              genodeSrc = genode;
+              genodeToolchain = s.genode-toolchain-x86;
+              genodeQt6Tools = s.genode-qt6-tools;
+              sculptDepot = s.sculpt-desktop-depot;
+            };
+
+            inherit (s.genodeStdenv) mkGenodePackage mkSculptDepotPkg;
+
+            tdlib-genode = import ./nix/tdlib-genode.nix {
+              pkgs = final;
+              genodeToolchain = s.genode-toolchain-x86;
+              sculptDepot = s.sculpt-desktop-depot;
+            };
+
+            sculpt-telegram = import ./nix/sculpt-telegram.nix {
+              pkgs = final;
+              inherit (s) genodeStdenv;
+              tdlibGenode = s.tdlib-genode;
+            };
+
+            appvm-telegram = appvmLib.mkAppVm {
+              name = "telegram";
+              apps = p: [ p.telegram-desktop ];
+              autoStartCmd = "Telegram";
+            };
+
+            sculpt-image = import ./nix/sculpt-image.nix {
+              pkgs = final;
+              genodeSrc = genode;
+              genodeToolchain = s.genode-toolchain-x86;
+              genodeContrib = s.genode-contrib;
+              sculptDepot = s.sculpt-depot;
+            };
+
+            sculpt-rebuild = final.writeShellApplication {
+              name = "sculpt-rebuild";
+              runtimeInputs = with final; [
+                coreutils
+                findutils
+                jq
+                nix
+                qemu
+              ];
+              text = builtins.readFile ./scripts/sculpt-rebuild.sh;
+            };
+
+            hello-goa = goaLib.buildGoaPackage {
+              pname = "hello-goa";
+              version = "0.1.0";
+              src = ./examples/hello-goa;
+              meta.description = "Minimal Goa example package built from source for Sculpt OS 26.10";
+            };
+
+            sculpt-desktop = sculptConfigurations.desktop.config.system.build.image;
+          }
+        );
       };
 
-      sculpt-image = import ./nix/sculpt-image.nix {
-        inherit pkgs;
-        genodeSrc = genode;
-        genodeToolchain = genode-toolchain-x86;
-        genodeContrib = genode-contrib;
-        sculptDepot = sculpt-depot;
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [ overlay ];
       };
 
-      goaLib = import ./nix/goa.nix {
-        inherit pkgs;
-        goaSrc = goa;
-        genodeSrc = genode;
-        genodeToolchain = genode-toolchain-x86;
-        sculptDepot = "${sculpt-desktop-depot}/depot";
-      };
-
-      sculptModules = import ./nix/modules/default.nix {
-        inherit pkgs goaLib;
-        genodeSrc = genode;
-        genodeToolchain = genode-toolchain-x86;
-        genodeContrib = genode-contrib;
-        sculptDepot = sculpt-depot;
-      };
-
-      sixosLib = import ./nix/sixos.nix {
-        inherit pkgs goaLib;
-        infuseSrc = infuse;
-        genodeSrc = genode;
-        genodeToolchain = genode-toolchain-x86;
-        genodeContrib = genode-contrib;
-        sculptDepot = sculpt-desktop-depot;
-        extraScope = {
-          helloGoa = hello-goa;
-          sculptTelegram = sculpt-telegram;
-        };
-      };
-
-      sculpt-rebuild = pkgs.writeShellApplication {
-        name = "sculpt-rebuild";
-        runtimeInputs = with pkgs; [
-          coreutils
-          findutils
-          jq
-          nix
-          qemu
-        ];
-        text = builtins.readFile ./scripts/sculpt-rebuild.sh;
-      };
-
-      hello-goa = goaLib.buildGoaPackage {
-        pname = "hello-goa";
-        version = "0.1.0";
-        src = ./examples/hello-goa;
-        meta.description = "Minimal Goa example package built from source for Sculpt OS 26.10";
-      };
-
-      sculpt-qemu = pkgs.writeShellApplication {
-        name = "sculpt-qemu";
-        runtimeInputs = [ pkgs.qemu ];
-        text = ''
-          set -euo pipefail
-          IMG="${sculpt-image}/sculpt.img"
-          TMP_IMG="$(mktemp --suffix=-sculpt.img)"
-          trap 'rm -f "$TMP_IMG"' EXIT
-          cp "$IMG" "$TMP_IMG"
-          chmod u+w "$TMP_IMG"
-
-          KVM_ARGS=()
-          if [ -w /dev/kvm ]; then
-            KVM_ARGS=(-enable-kvm -cpu host)
-          else
-            KVM_ARGS=(-cpu max)
-          fi
-
-          exec qemu-system-x86_64 \
-            "''${KVM_ARGS[@]}" \
-            -m 2048 \
-            -smp 2 \
-            -drive format=raw,file="$TMP_IMG" \
-            -netdev user,id=net0 \
-            -device e1000,netdev=net0 \
-            -serial stdio \
-            "$@"
-        '';
-      };
+      sculpt = pkgs.sculpt;
 
       sculptConfigurations = {
-        default = sculptModules.sculptSystem {
+        default = sculpt.sculptSystem {
           modules = [ ./examples/sculpt-config/configuration.nix ];
         };
-        desktop = sculptModules.sculptSystem {
+        desktop = sculpt.sculptSystem {
           specialArgs = {
-            sculptDesktopDepot = sculpt-desktop-depot;
-            helloGoa = hello-goa;
-            sculptTelegram = sculpt-telegram;
+            sculptDesktopDepot = sculpt.sculpt-desktop-depot;
+            helloGoa = sculpt.hello-goa;
+            sculptTelegram = sculpt.sculpt-telegram;
           };
           modules = [ ./examples/sculpt-config/desktop.nix ];
         };
       };
 
       sculptTargets = {
-        desktop = sixosLib.mkTarget {
+        desktop = sculpt.mkSculptTarget {
           infusions = [ (import ./examples/sculpt-config/sixos-desktop.nix) ];
         };
       };
 
-      sculpt-desktop = sculptConfigurations.desktop.config.system.build.image;
+      mkQemuRunner =
+        {
+          name,
+          image,
+          ramMB ? 2048,
+          smp ? 2,
+          desktop ? false,
+        }:
+        pkgs.writeShellApplication {
+          inherit name;
+          runtimeInputs = [ pkgs.qemu ];
+          text = ''
+            set -euo pipefail
+            IMG="${image}/sculpt.img"
+            TMP_IMG="$(mktemp --suffix=-${name}.img)"
+            trap 'rm -f "$TMP_IMG"' EXIT
+            cp "$IMG" "$TMP_IMG"
+            chmod u+w "$TMP_IMG"
 
-      sculpt-desktop-qemu = pkgs.writeShellApplication {
+            KVM_ARGS=()
+            if [ -w /dev/kvm ]; then
+              KVM_ARGS=(-enable-kvm -cpu host)
+            else
+              KVM_ARGS=(-cpu max)
+            fi
+
+            exec qemu-system-x86_64 \
+              "''${KVM_ARGS[@]}" \
+              -m ${toString ramMB} \
+              -smp ${toString smp} \
+              -drive format=raw,file="$TMP_IMG" \
+              -netdev user,id=net0 \
+              -device e1000,netdev=net0 \
+              ${pkgs.lib.optionalString desktop ''
+                -device usb-ehci \
+                -device usb-tablet \
+                -audio pa,model=intel-hda \
+              ''} \
+              -serial stdio \
+              "$@"
+          '';
+        };
+
+      sculpt-qemu = mkQemuRunner {
+        name = "sculpt-qemu";
+        image = sculpt.sculpt-image;
+      };
+
+      sculpt-desktop-qemu = mkQemuRunner {
         name = "sculpt-desktop-qemu";
-        runtimeInputs = [ pkgs.qemu ];
-        text = ''
-          set -euo pipefail
-          IMG="${sculpt-desktop}/sculpt.img"
-          TMP_IMG="$(mktemp --suffix=-sculpt-desktop.img)"
-          trap 'rm -f "$TMP_IMG"' EXIT
-          cp "$IMG" "$TMP_IMG"
-          chmod u+w "$TMP_IMG"
-
-          KVM_ARGS=()
-          if [ -w /dev/kvm ]; then
-            KVM_ARGS=(-enable-kvm -cpu host)
-          else
-            KVM_ARGS=(-cpu max)
-          fi
-
-          exec qemu-system-x86_64 \
-            "''${KVM_ARGS[@]}" \
-            -m 4096 \
-            -smp 4 \
-            -drive format=raw,file="$TMP_IMG" \
-            -netdev user,id=net0 \
-            -device e1000,netdev=net0 \
-            -device usb-ehci \
-            -device usb-tablet \
-            -audio pa,model=intel-hda \
-            -serial stdio \
-            "$@"
-        '';
+        image = sculpt.sculpt-desktop;
+        ramMB = 4096;
+        smp = 4;
+        desktop = true;
       };
 
       gen-ports-lock = pkgs.writeShellApplication {
@@ -279,14 +314,47 @@
             "$@"
         '';
       };
+
+      # Target exercising all 16 SixOS services + deep infuse.nix capability route override
+      allServicesTarget = sculpt.mkSculptTarget {
+        infusions = [
+          (import ./examples/sculpt-config/sixos-desktop.nix)
+          {
+            enabledServices.__append = [
+              "qt6-textedit"
+              "vbox7-telegram"
+              "mesa-gears"
+              "pdf-view"
+            ];
+            svcs.sculpt-telegram.child.connect.nic.child.__assign = "network";
+          }
+        ];
+      };
     in
     {
+      overlays.default = overlay;
+
+      sculptModules.default = sculpt.baseModule;
+
+      templates.default = {
+        path = ./templates/default;
+        description = "Declarative SixOS-style Sculpt OS 26.10 desktop with native Qt6 + TDLib Telegram";
+      };
+
       lib.${system} = {
-        inherit (goaLib) buildGoaPackage;
-        inherit (sculptModules) sculptSystem hid;
-        inherit (sixosLib) infuse loadServicesDir resolveServiceGraph;
-        inherit (appvmLib) mkAppVm;
-        mkSculptTarget = sixosLib.mkTarget;
+        inherit (sculpt)
+          buildGoaPackage
+          genodeStdenv
+          hid
+          infuse
+          loadServicesDir
+          mkAppVm
+          mkGenodePackage
+          mkSculptDepotPkg
+          mkSculptTarget
+          resolveServiceGraph
+          sculptSystem
+          ;
       };
 
       formatter.${system} = pkgs.nixfmt;
@@ -294,7 +362,7 @@
       inherit sculptConfigurations sculptTargets;
 
       packages.${system} = {
-        inherit
+        inherit (sculpt)
           genode-toolchain-x86
           genode-qt6-tools
           genode-contrib
@@ -307,43 +375,94 @@
           tdlib-genode
           sculpt-telegram
           appvm-telegram
+          goa
           ;
-        goa = goaLib.goa;
-        default = sculpt-desktop;
+        default = sculpt.sculpt-desktop;
       };
 
       apps.${system} = {
         sculpt-rebuild = {
           type = "app";
-          program = "${sculpt-rebuild}/bin/sculpt-rebuild";
+          program = "${sculpt.sculpt-rebuild}/bin/sculpt-rebuild";
+          meta.description = "NixOS/SixOS-style generational Sculpt OS builder, VM runner, and switcher";
         };
         sculpt-qemu = {
           type = "app";
           program = "${sculpt-qemu}/bin/sculpt-qemu";
+          meta.description = "Boot the minimal from-source Sculpt OS 26.10.1 image in QEMU";
         };
         sculpt-desktop-qemu = {
           type = "app";
           program = "${sculpt-desktop-qemu}/bin/sculpt-desktop-qemu";
+          meta.description = "Boot the full from-source Sculpt OS 26.10.1 desktop in QEMU";
         };
         gen-ports-lock = {
           type = "app";
           program = "${gen-ports-lock}/bin/gen-ports-lock";
+          meta.description = "Regenerate nix/ports-lock.nix from Genode .port descriptions";
         };
+      };
+
+      # Pure Nix checks run by `nix flake check`
+      checks.${system} = {
+        nixfmt =
+          pkgs.runCommand "check-nixfmt"
+            {
+              nativeBuildInputs = [ pkgs.nixfmt ];
+            }
+            ''
+              find "${self}" -name '*.nix' -exec nixfmt --check {} +
+              touch "$out"
+            '';
+
+        hid-sixos-desktop = sculpt.hid.checkHID {
+          inherit pkgs;
+          genodeSrc = genode;
+          name = "sixos-desktop-deploy";
+          hidText = sculptTargets.desktop.deployHid;
+          schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
+        };
+
+        hid-all-services = sculpt.hid.checkHID {
+          inherit pkgs;
+          genodeSrc = genode;
+          name = "all-16-services-deploy";
+          hidText = allServicesTarget.deployHid;
+          schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
+        };
+
+        sculpt-telegram-runtime = sculpt.sculpt-telegram.validatedRuntime;
+
+        sculpt-telegram-elf =
+          pkgs.runCommand "check-sculpt-telegram-elf"
+            {
+              nativeBuildInputs = with pkgs; [
+                binutils
+                python3
+              ];
+            }
+            ''
+              python3 "${./scripts/check-genode-elf.py}" \
+                "${sculpt.sculpt-telegram}/bin/sculpt_telegram" \
+                "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
+              touch "$out"
+            '';
       };
 
       devShells.${system}.default = pkgs.mkShell {
         name = "nix-sculpt-dev";
         packages =
-          hostTools.sculptBuildInputs
-          ++ hostTools.devShellExtras
+          sculpt.hostTools.sculptBuildInputs
+          ++ sculpt.hostTools.devShellExtras
           ++ [
-            genode-toolchain-x86
-            goaLib.goa
+            sculpt.genode-toolchain-x86
+            sculpt.genode-qt6-tools
+            sculpt.goa
           ];
 
         GENODE_SRC = "${genode}";
-        GENODE_CONTRIB = "${genode-contrib}";
-        CROSS_DEV_PREFIX = "${genode-toolchain-x86}/bin/genode-x86-";
+        GENODE_CONTRIB = "${sculpt.genode-contrib}";
+        CROSS_DEV_PREFIX = "${sculpt.genode-toolchain-x86}/bin/genode-x86-";
 
         shellHook = ''
           echo "nix-sculpt devShell (Sculpt OS 26.10.1 / Genode toolchain 25.05)"

@@ -116,20 +116,20 @@ let
                 cp -a "${sculptDepot}/." "$TMPDIR/depot/"
                 chmod -R u+w "$TMPDIR/depot"
 
-                # Configure Goa for hermetic Nix sandbox execution (Nix provides the sandbox).
-                # Note: allowed_paths / allowed_tools must be appended BEFORE setting path variables.
-                cat > "$HOME/goarc" <<EOF
-        lappend allowed_paths "$TMPDIR"
-        lappend allowed_paths "/nix/store"
-        lappend allowed_tools "/nix/store"
-        set arch "${arch}"
-        set depot_user "${depotUser}"
-        set depot_dir "$TMPDIR/depot"
-        set public_dir "$TMPDIR/public"
-        set versions_from_genode_dir "${genodeSrc}"
-        set cross_dev_prefix "${genodeToolchain}/bin/genode-x86-"
-        set jobs "$NIX_BUILD_CORES"
-        EOF
+        # Configure Goa for hermetic Nix sandbox execution (Nix provides the sandbox).
+        # Note: allowed_paths / allowed_tools must be appended BEFORE setting path variables.
+        printf '%s\n' \
+          "lappend allowed_paths \"$TMPDIR\"" \
+          'lappend allowed_paths "/nix/store"' \
+          'lappend allowed_tools "/nix/store"' \
+          'set arch "${arch}"' \
+          'set depot_user "${depotUser}"' \
+          "set depot_dir \"$TMPDIR/depot\"" \
+          "set public_dir \"$TMPDIR/public\"" \
+          'set versions_from_genode_dir "${genodeSrc}"' \
+          'set cross_dev_prefix "${genodeToolchain}/bin/genode-x86-"' \
+          "set jobs \"$NIX_BUILD_CORES\"" \
+          > "$HOME/goarc"
 
                 export DISABLE_SANDBOX=1
                 export CROSS_DEV_PREFIX="${genodeToolchain}/bin/genode-x86-"

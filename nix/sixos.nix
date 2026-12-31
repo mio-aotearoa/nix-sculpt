@@ -189,12 +189,17 @@ let
               // lib.optionalAttrs ((c.ram or null) != null) { ram = c.ram; }
               // lib.optionalAttrs ((c.caps or null) != null) { caps = c.caps; }
               // (c.extraAttrs or { });
+            structuredChildren =
+              hid.mkConnectNode (c.connect or { })
+              ++ hid.mkProvidesNode (c.provides or [ ])
+              ++ (c.children or [ ]);
           in
           [
             {
               tag = "child";
               name = c.name or s.name;
               attrs = baseAttrs;
+              children = structuredChildren;
               raw = c.rawBody or null;
             }
           ]

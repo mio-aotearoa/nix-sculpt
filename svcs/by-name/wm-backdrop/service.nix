@@ -6,23 +6,74 @@
 }:
 {
   name = "wm-backdrop";
+  dependsOn = [ "wm" ];
   child = {
     name = "wm_backdrop";
     pkg = "sticks_blue_backdrop";
     priority = "bg";
-    rawBody = ''
-      + connect | + gui | + child gui | label: backdrop
-      + config
-        + libc
-        + vfs
-          + rom genode_logo.png
-          + rom grid.png
-          + rom sticks_blue.png
-        + fill | color: ${fillColor}
-        + image | png: sticks_blue.png | alpha: ${toString wallpaperAlpha} | scale: zoom | anchor: bottom_left
-        + image | png: grid.png        | alpha: ${toString gridAlpha} | tiled: yes
-        + image | png: genode_logo.png | alpha: ${toString logoAlpha} | anchor: bottom_right
-                                         xpos: -20 | ypos: -20
-    '';
+    connect = {
+      gui = {
+        child = "gui";
+        label = "backdrop";
+      };
+    };
+    children = [
+      {
+        tag = "config";
+        children = [
+          { tag = "libc"; }
+          {
+            tag = "vfs";
+            children = [
+              {
+                tag = "rom";
+                name = "genode_logo.png";
+              }
+              {
+                tag = "rom";
+                name = "grid.png";
+              }
+              {
+                tag = "rom";
+                name = "sticks_blue.png";
+              }
+            ];
+          }
+          {
+            tag = "fill";
+            attrs = {
+              color = fillColor;
+            };
+          }
+          {
+            tag = "image";
+            attrs = {
+              png = "sticks_blue.png";
+              alpha = wallpaperAlpha;
+              scale = "zoom";
+              anchor = "bottom_left";
+            };
+          }
+          {
+            tag = "image";
+            attrs = {
+              png = "grid.png";
+              alpha = gridAlpha;
+              tiled = true;
+            };
+          }
+          {
+            tag = "image";
+            attrs = {
+              png = "genode_logo.png";
+              alpha = logoAlpha;
+              anchor = "bottom_right";
+              xpos = -20;
+              ypos = -20;
+            };
+          }
+        ];
+      }
+    ];
   };
 }

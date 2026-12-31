@@ -25,21 +25,44 @@
     pkg = "vbox7";
     ram = ramQuota;
     caps = capQuota;
-    rawBody = ''
-      + connect
-        + rm                  | + parent
-        + gui                 | + child wm
-        + report shape        | + child wm
-        + report clipboard    | + child wm
-        + rom clipboard       | + child wm
-        + nic                 | + child network
-        + rtc                 | + child system_clock
-        + play                | + child mixer
-        + record              | + child mixer
-        + gpu                 | + child black_hole
-        + rom mesa_gpu.lib.so | + child mesa_cpu
-        + fs ${vmFsLabel}     | + child default_fs_rw
-        + fs ${sharedFsLabel} | + child default_fs_rw
-    '';
+    connect = {
+      rm = "parent";
+      gui = {
+        child = "wm";
+      };
+      "report shape" = {
+        child = "wm";
+      };
+      "report clipboard" = {
+        child = "wm";
+      };
+      "rom clipboard" = {
+        child = "wm";
+      };
+      nic = {
+        child = "network";
+      };
+      rtc = {
+        child = "system_clock";
+      };
+      play = {
+        child = "mixer";
+      };
+      record = {
+        child = "mixer";
+      };
+      gpu = {
+        child = "black_hole";
+      };
+      "rom mesa_gpu.lib.so" = {
+        child = "mesa_cpu";
+      };
+      "fs ${vmFsLabel}" = {
+        child = "default_fs_rw";
+      };
+      "fs ${sharedFsLabel}" = {
+        child = "default_fs_rw";
+      };
+    };
   };
 }

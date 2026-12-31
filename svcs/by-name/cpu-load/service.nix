@@ -8,9 +8,10 @@
     name = "cpu_load";
     pkg = "cpu_load_display";
     inherit ram;
-    rawBody = ''
-      + connect
-        + gui | + child wm
-    '';
+    connect = {
+      gui = {
+        child = "wm";
+      };
+    };
   };
 }

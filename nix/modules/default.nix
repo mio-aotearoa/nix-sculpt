@@ -442,11 +442,17 @@ let
           readOnly = true;
           description = "NixOS-style Sculpt system generation closure.";
         };
+        deployHid = lib.mkOption {
+          type = lib.types.lines;
+          readOnly = true;
+          description = "Generated Sculpt 26.10 HID deploy configuration text.";
+        };
       };
 
       config.system.build = {
         image = sculptImage;
         inherit toplevel;
+        deployHid = generatedDeployHid;
       };
     };
 

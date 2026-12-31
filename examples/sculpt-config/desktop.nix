@@ -110,7 +110,7 @@
           + fs                  | + child default_fs_rw
           + rom mesa_gpu.lib.so | + child mesa_cpu
 
-      + child sculpt_telegram | pkg: nixsculpt/pkg/sculpt_telegram/0.1.0
+      + child sculpt_telegram | pkg: ${sculptTelegram.pkgRef}
         + connect
           + gui                 | + child wm
           + report shape        | + child wm
@@ -164,28 +164,79 @@
         wm_backdrop = {
           pkg = "sticks_blue_backdrop";
           priority = "bg";
-          rawBody = ''
-            + connect | + gui | + child gui | label: backdrop
-            + config
-              + libc
-              + vfs
-                + rom genode_logo.png
-                + rom grid.png
-                + rom sticks_blue.png
-              + fill | color: #223344
-              + image | png: sticks_blue.png | alpha: 200 | scale: zoom | anchor: bottom_left
-              + image | png: grid.png        | alpha: 200 | tiled: yes
-              + image | png: genode_logo.png | alpha: 150 | anchor: bottom_right
-                                               xpos: -20 | ypos: -20
-          '';
+          connect = {
+            gui = {
+              child = "gui";
+              label = "backdrop";
+            };
+          };
+          children = [
+            {
+              tag = "config";
+              children = [
+                { tag = "libc"; }
+                {
+                  tag = "vfs";
+                  children = [
+                    {
+                      tag = "rom";
+                      name = "genode_logo.png";
+                    }
+                    {
+                      tag = "rom";
+                      name = "grid.png";
+                    }
+                    {
+                      tag = "rom";
+                      name = "sticks_blue.png";
+                    }
+                  ];
+                }
+                {
+                  tag = "fill";
+                  attrs = {
+                    color = "#223344";
+                  };
+                }
+                {
+                  tag = "image";
+                  attrs = {
+                    png = "sticks_blue.png";
+                    alpha = 200;
+                    scale = "zoom";
+                    anchor = "bottom_left";
+                  };
+                }
+                {
+                  tag = "image";
+                  attrs = {
+                    png = "grid.png";
+                    alpha = 200;
+                    tiled = true;
+                  };
+                }
+                {
+                  tag = "image";
+                  attrs = {
+                    png = "genode_logo.png";
+                    alpha = 150;
+                    anchor = "bottom_right";
+                    xpos = -20;
+                    ypos = -20;
+                  };
+                }
+              ];
+            }
+          ];
         };
 
         cpu_load = {
           pkg = "cpu_load_display";
-          rawBody = ''
-            + connect
-              + gui | + child wm
-          '';
+          connect = {
+            gui = {
+              child = "wm";
+            };
+          };
         };
       };
     };

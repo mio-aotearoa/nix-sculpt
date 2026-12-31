@@ -87,6 +87,17 @@
         + fs                  | + child default_fs_rw
         + rom mesa_gpu.lib.so | + child mesa_cpu
 
+    + child sculpt_telegram | pkg: nixsculpt/pkg/sculpt_telegram/0.1.0
+      + connect
+        + gui                 | + child wm
+        + report shape        | + child wm
+        + report clipboard    | + child wm
+        + rom clipboard       | + child wm
+        + nic                 | + child network
+        + rtc                 | + child system_clock
+        + fs                  | + child default_fs_rw
+        + rom mesa_gpu.lib.so | + child mesa_cpu
+
     + child vbox7_vm | pkg: vbox7
       + connect
         + rm                  | + parent

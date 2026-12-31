@@ -211,7 +211,16 @@
               meta.description = "Minimal Goa example package built from source for Sculpt OS 26.10";
             };
 
-            sculpt-desktop = sculptConfigurations.desktop.config.system.build.image;
+            desktopConfiguration = s.sculptSystem {
+              specialArgs = {
+                sculptDesktopDepot = s.sculpt-desktop-depot;
+                helloGoa = s.hello-goa;
+                sculptTelegram = s.sculpt-telegram;
+              };
+              modules = [ ./examples/sculpt-config/desktop.nix ];
+            };
+
+            sculpt-desktop = s.desktopConfiguration.config.system.build.image;
           }
         );
       };
@@ -227,14 +236,7 @@
         default = sculpt.sculptSystem {
           modules = [ ./examples/sculpt-config/configuration.nix ];
         };
-        desktop = sculpt.sculptSystem {
-          specialArgs = {
-            sculptDesktopDepot = sculpt.sculpt-desktop-depot;
-            helloGoa = sculpt.hello-goa;
-            sculptTelegram = sculpt.sculpt-telegram;
-          };
-          modules = [ ./examples/sculpt-config/desktop.nix ];
-        };
+        desktop = sculpt.desktopConfiguration;
       };
 
       sculptTargets = {
@@ -330,6 +332,10 @@
           }
         ];
       };
+
+      templateTarget = sculpt.mkSculptTarget {
+        infusions = [ (import ./templates/default/target.nix) ];
+      };
     in
     {
       overlays.default = overlay;
@@ -415,11 +421,27 @@
               touch "$out"
             '';
 
+        hid-nixos-desktop = sculpt.hid.checkHID {
+          inherit pkgs;
+          genodeSrc = genode;
+          name = "nixos-desktop-deploy";
+          hidText = sculptConfigurations.desktop.config.system.build.deployHid;
+          schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
+        };
+
         hid-sixos-desktop = sculpt.hid.checkHID {
           inherit pkgs;
           genodeSrc = genode;
           name = "sixos-desktop-deploy";
           hidText = sculptTargets.desktop.deployHid;
+          schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
+        };
+
+        hid-template-default = sculpt.hid.checkHID {
+          inherit pkgs;
+          genodeSrc = genode;
+          name = "template-default-deploy";
+          hidText = templateTarget.deployHid;
           schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
         };
 

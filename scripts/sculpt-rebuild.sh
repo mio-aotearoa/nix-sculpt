@@ -79,7 +79,12 @@ FLAKE_ATTR="${FLAKE#*#}"
 if [ "$FLAKE_URI" = "$FLAKE" ]; then
   FLAKE_ATTR="default"
 fi
-TOPLEVEL_REF="${FLAKE_URI}#sculptConfigurations.${FLAKE_ATTR}.config.system.build.toplevel"
+# Support both SixOS-style `sculptTargets.<name>` and NixOS-style `sculptConfigurations.<name>`
+if nix eval "${FLAKE_URI}#sculptTargets.${FLAKE_ATTR}.toplevel.drvPath" >/dev/null 2>&1; then
+  TOPLEVEL_REF="${FLAKE_URI}#sculptTargets.${FLAKE_ATTR}.toplevel"
+else
+  TOPLEVEL_REF="${FLAKE_URI}#sculptConfigurations.${FLAKE_ATTR}.config.system.build.toplevel"
+fi
 
 regenerate_grub_cfg() {
   local target="$1"

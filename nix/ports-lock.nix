@@ -3,28 +3,46 @@
 
 {
   ports = [
+    "acpica"
     "bash"
     "coreutils"
     "curl-minimal"
+    "dde_bsd"
     "dde_rump"
     "e2fsprogs-lib"
+    "expat"
+    "freetype"
     "gnupg"
     "grub2"
+    "jbig2dec"
     "jitterentropy"
+    "jpeg"
     "libarchive"
     "libc"
+    "libdrm"
     "libgcrypt"
+    "libiconv"
     "libnl"
     "libpng"
+    "libyuv"
     "linux"
     "linux-firmware"
+    "mesa-minimal"
+    "mupdf"
     "ncurses"
+    "openjpeg"
     "openssl-minimal"
+    "qemu-usb"
+    "qoost"
+    "qt6_api"
+    "qt6_base"
     "stb"
     "stdcxx"
+    "sticks_blue_backdrop"
     "tcl"
     "ttf-bitstream-vera"
     "vim"
+    "virtualbox7"
     "wpa_supplicant"
     "x86emu"
     "xz"
@@ -60,6 +78,24 @@
       };
     }
     {
+      port = "qoost";
+      cacheName = "1d2ea0346d9cd2116cca237bd49aad8fc1d40b3f4cc52d0dbb1ea2203c2965a6_qoost-2013-06-10.tar.bz2";
+      src = pkgs.fetchurl {
+        name = "qoost-2013-06-10.tar.bz2";
+        url = "https://downloads.sourceforge.net/project/qoost/qoost-2013-06-10.tar.bz2";
+        sha256 = "1d2ea0346d9cd2116cca237bd49aad8fc1d40b3f4cc52d0dbb1ea2203c2965a6";
+      };
+    }
+    {
+      port = "jpeg";
+      cacheName = "2303a6acfb6cc533e0e86e8a9d29f7e6079e118b9de3f96e07a71a11c082fa6a_jpegsrc.v9d.tar.gz";
+      src = pkgs.fetchurl {
+        name = "jpegsrc.v9d.tar.gz";
+        url = "http://www.ijg.org/files/jpegsrc.v9d.tar.gz";
+        sha256 = "2303a6acfb6cc533e0e86e8a9d29f7e6079e118b9de3f96e07a71a11c082fa6a";
+      };
+    }
+    {
       port = "x86emu";
       cacheName = "280a14c5de8697a4aab18dca85429671286e69e5ada0c1535f03666e56f07799_xorg-server-1.12.0.tar.bz2";
       src = pkgs.fetchurl {
@@ -78,12 +114,48 @@
       };
     }
     {
+      port = "virtualbox7";
+      cacheName = "384f293184c52fd51bc941c17d753b4019446f53a6b07c828adfb3e61fe0a500_VirtualBox-7.2.14.tar.bz2";
+      src = pkgs.fetchurl {
+        name = "VirtualBox-7.2.14.tar.bz2";
+        url = "http://download.virtualbox.org/virtualbox/7.2.14/VirtualBox-7.2.14.tar.bz2";
+        sha256 = "384f293184c52fd51bc941c17d753b4019446f53a6b07c828adfb3e61fe0a500";
+      };
+    }
+    {
+      port = "libdrm";
+      cacheName = "3bf55363f76c7250946441ab51d3a6cc0ae518055c0ff017324ab76cdefb327a_libdrm-2.4.120.tar.xz";
+      src = pkgs.fetchurl {
+        name = "libdrm-2.4.120.tar.xz";
+        url = "https://dri.freedesktop.org/libdrm/libdrm-2.4.120.tar.xz";
+        sha256 = "3bf55363f76c7250946441ab51d3a6cc0ae518055c0ff017324ab76cdefb327a";
+      };
+    }
+    {
+      port = "freetype";
+      cacheName = "3c3fc489c75af93e9f4367951114b0274bddef60d70ffe419b7e22cda210b9c0_freetype-2.3.9.tar.gz";
+      src = pkgs.fetchurl {
+        name = "freetype-2.3.9.tar.gz";
+        url = "https://sourceforge.net/projects/freetype/files/freetype2/2.3.9/freetype-2.3.9.tar.gz";
+        sha256 = "3c3fc489c75af93e9f4367951114b0274bddef60d70ffe419b7e22cda210b9c0";
+      };
+    }
+    {
       port = "gnupg";
       cacheName = "401a3e64780fdfa6d7670de0880aa5c9d589b3db7a7098979d7606cec546f2ec_gnupg-2.2.4.tar.bz2";
       src = pkgs.fetchurl {
         name = "gnupg-2.2.4.tar.bz2";
         url = "https://www.gnupg.org/ftp/gcrypt/gnupg/gnupg-2.2.4.tar.bz2";
         sha256 = "401a3e64780fdfa6d7670de0880aa5c9d589b3db7a7098979d7606cec546f2ec";
+      };
+    }
+    {
+      port = "dde_bsd";
+      cacheName = "4a0de8a026d3a844022135c25bab5aabfd5f77146aaedaa6d7253b2cc110efca_dde_bsd-8571a5a.tar.xz";
+      src = pkgs.fetchurl {
+        name = "dde_bsd-8571a5a.tar.xz";
+        url = "https://distfiles.sysret.de/Genode/dde_bsd-8571a5a.tar.xz";
+        sha256 = "4a0de8a026d3a844022135c25bab5aabfd5f77146aaedaa6d7253b2cc110efca";
       };
     }
     {
@@ -114,12 +186,57 @@
       };
     }
     {
+      port = "expat";
+      cacheName = "6b902ab103843592be5e99504f846ec109c1abb692e85347587f237a4ffa1033_expat-2.5.0.tar.gz";
+      src = pkgs.fetchurl {
+        name = "expat-2.5.0.tar.gz";
+        url = "https://github.com/libexpat/libexpat/releases/download/R_2_5_0/expat-2.5.0.tar.gz";
+        sha256 = "6b902ab103843592be5e99504f846ec109c1abb692e85347587f237a4ffa1033";
+      };
+    }
+    {
+      port = "jbig2dec";
+      cacheName = "6bfa1af72de37c7929315933a1ba696540d860936ad98f9de02fc725d7e53854_jbig2dec-0.15.tar.gz";
+      src = pkgs.fetchurl {
+        name = "jbig2dec-0.15.tar.gz";
+        url = "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/gs924/jbig2dec-0.15.tar.gz";
+        sha256 = "6bfa1af72de37c7929315933a1ba696540d860936ad98f9de02fc725d7e53854";
+      };
+    }
+    {
+      port = "libiconv";
+      cacheName = "72b24ded17d687193c3366d0ebe7cde1e6b18f0df8c55438ac95be39e8a30613_libiconv-1.14.tar.gz";
+      src = pkgs.fetchurl {
+        name = "libiconv-1.14.tar.gz";
+        url = "https://mirror.netcologne.de/gnu/libiconv/libiconv-1.14.tar.gz";
+        sha256 = "72b24ded17d687193c3366d0ebe7cde1e6b18f0df8c55438ac95be39e8a30613";
+      };
+    }
+    {
       port = "xz";
       cacheName = "7876096b053ad598c31f6df35f7de5cd9ff2ba3162e5a5554e4fc198447e0347_xz-5.2.3.tar.xz";
       src = pkgs.fetchurl {
         name = "xz-5.2.3.tar.xz";
         url = "http://tukaani.org/xz/xz-5.2.3.tar.xz";
         sha256 = "7876096b053ad598c31f6df35f7de5cd9ff2ba3162e5a5554e4fc198447e0347";
+      };
+    }
+    {
+      port = "openjpeg";
+      cacheName = "7cc1f5a51dcac7379d083f0ee005c09c876a6795aaeda3608c5c83fecb81fad9_version.1.4.tar.gz";
+      src = pkgs.fetchurl {
+        name = "version.1.4.tar.gz";
+        url = "https://github.com/uclouvain/openjpeg/archive/version.1.4.tar.gz";
+        sha256 = "7cc1f5a51dcac7379d083f0ee005c09c876a6795aaeda3608c5c83fecb81fad9";
+      };
+    }
+    {
+      port = "virtualbox7";
+      cacheName = "7f388e22957f126535df297a3a6f258b293a39b73548485ba3257141175a3189_VirtualBoxSDK-7.2.14-174565.zip";
+      src = pkgs.fetchurl {
+        name = "VirtualBoxSDK-7.2.14-174565.zip";
+        url = "http://download.virtualbox.org/virtualbox/7.2.14/VirtualBoxSDK-7.2.14-174565.zip";
+        sha256 = "7f388e22957f126535df297a3a6f258b293a39b73548485ba3257141175a3189";
       };
     }
     {
@@ -168,6 +285,15 @@
       };
     }
     {
+      port = "mupdf";
+      cacheName = "abed825cb1d73e0e28f0a7ee72b5d7a451ba41d21b0c55837ed2a212f3b16b2d_mupdf-0.9-source.tar.gz";
+      src = pkgs.fetchurl {
+        name = "mupdf-0.9-source.tar.gz";
+        url = "http://mupdf.com/downloads/archive/mupdf-0.9-source.tar.gz";
+        sha256 = "abed825cb1d73e0e28f0a7ee72b5d7a451ba41d21b0c55837ed2a212f3b16b2d";
+      };
+    }
+    {
       port = "libgcrypt";
       cacheName = "c8064cae7558144b13ef0eb87093412380efa16c4ee30ad12ecb54886a524c07_libgcrypt-1.8.2.tar.bz2";
       src = pkgs.fetchurl {
@@ -177,12 +303,30 @@
       };
     }
     {
+      port = "qemu-usb";
+      cacheName = "cb18d889b628fbe637672b0326789d9b0e3b8027e0445b936537c78549df17bc_qemu-5.2.0.tar.xz";
+      src = pkgs.fetchurl {
+        name = "qemu-5.2.0.tar.xz";
+        url = "https://download.qemu.org/qemu-5.2.0.tar.xz";
+        sha256 = "cb18d889b628fbe637672b0326789d9b0e3b8027e0445b936537c78549df17bc";
+      };
+    }
+    {
       port = "openssl-minimal";
       cacheName = "cf3098950cb4d853ad95c0841f1f9c6d3dc102dccfcacd521d93925208b76ac8_openssl-1.1.1w.tar.gz";
       src = pkgs.fetchurl {
         name = "openssl-1.1.1w.tar.gz";
         url = "https://www.openssl.org/source/openssl-1.1.1w.tar.gz";
         sha256 = "cf3098950cb4d853ad95c0841f1f9c6d3dc102dccfcacd521d93925208b76ac8";
+      };
+    }
+    {
+      port = "mesa-minimal";
+      cacheName = "d1ed86a266d5b7b8c136ae587ef5618ed1a9837a43440f3713622bf0123bf5c1_mesa-24.0.8.tar.xz";
+      src = pkgs.fetchurl {
+        name = "mesa-24.0.8.tar.xz";
+        url = "https://archive.mesa3d.org/mesa-24.0.8.tar.xz";
+        sha256 = "d1ed86a266d5b7b8c136ae587ef5618ed1a9837a43440f3713622bf0123bf5c1";
       };
     }
     {
@@ -237,6 +381,24 @@
         name = "curl-8.7.1.tar.gz";
         url = "https://curl.se/download/curl-8.7.1.tar.gz";
         sha256 = "f91249c87f68ea00cf27c44fdfa5a78423e41e71b7d408e5901a9896d905c495";
+      };
+    }
+    {
+      port = "sticks_blue_backdrop";
+      cacheName = "fc46bfa54b64f66acad4761a446fb9270a845114bde9e20f8ee31b153fd6591e_sticks_blue.png";
+      src = pkgs.fetchurl {
+        name = "sticks_blue.png";
+        url = "https://genode.org/files/turmvilla/sticks_blue.png";
+        sha256 = "fc46bfa54b64f66acad4761a446fb9270a845114bde9e20f8ee31b153fd6591e";
+      };
+    }
+    {
+      port = "acpica";
+      cacheName = "feddab0f42f1e01afa3b8ec04f3aaef5e61e891225b8dc8776953ca9f3df1449_acpica-20260930.tar.gz";
+      src = pkgs.fetchurl {
+        name = "acpica-20260930.tar.gz";
+        url = "https://github.com/open-acpica/acpica/archive/refs/tags/20260930.tar.gz";
+        sha256 = "feddab0f42f1e01afa3b8ec04f3aaef5e61e891225b8dc8776953ca9f3df1449";
       };
     }
   ];
@@ -321,6 +483,58 @@
         url = "https://github.com/alex-ab/g2fg.git";
         rev = "b231c2c4c53ffcf38d7b2aca66268224050be552";
         hash = "sha256-247/QRVRjV12j5Bb/VRkxsLrzCK4tewi1YgcqFlYg9I=";
+      };
+    }
+    {
+      port = "libyuv";
+      id = "libyuv";
+      kind = "git";
+      origRev = "8c8d907d29255ae0630f414e0e09ee9cca8f4bfc";
+      sparsePath = "";
+      cacheKey = "libyuv_libyuv_8c8d907d29255ae0630f414e0e09ee9cca8f4bfc_full";
+      src = pkgs.fetchgit {
+        url = "https://chromium.googlesource.com/libyuv/libyuv";
+        rev = "8c8d907d29255ae0630f414e0e09ee9cca8f4bfc";
+        hash = "sha256-xl4YMXOor+ws8NNN1bpKDCxJlEKKSmqcBiVaXrGYkmU=";
+      };
+    }
+    {
+      port = "mesa-minimal";
+      id = "generated";
+      kind = "git";
+      origRev = "4f4ab90a1703cab51fa8bc9a77eab2322c6bc6f6";
+      sparsePath = "";
+      cacheKey = "mesa-minimal_generated_4f4ab90a1703cab51fa8bc9a77eab2322c6bc6f6_full";
+      src = pkgs.fetchgit {
+        url = "https://github.com/ssumpf/mesa_generated.git";
+        rev = "4f4ab90a1703cab51fa8bc9a77eab2322c6bc6f6";
+        hash = "sha256-sevN91w2kUwIp7y6lmHBxQLXh+oxPgKIGXwldID1pIA=";
+      };
+    }
+    {
+      port = "qt6_api";
+      id = "qt6_api";
+      kind = "git";
+      origRev = "issue5993";
+      sparsePath = "";
+      cacheKey = "qt6_api_qt6_api_issue5993_full";
+      src = pkgs.fetchgit {
+        url = "https://codeberg.org/cproc/qt6_api.git";
+        rev = "147771b1e58fb16f8554481485d03b04edf0938a";
+        hash = "sha256-HqBPNV0ZwGYn+UpIoUEMzrOCxFg7Yw3d0qKv9UHVv9o=";
+      };
+    }
+    {
+      port = "qt6_base";
+      id = "qt6_base";
+      kind = "git";
+      origRev = "issue5993";
+      sparsePath = "";
+      cacheKey = "qt6_base_qt6_base_issue5993_full";
+      src = pkgs.fetchgit {
+        url = "https://codeberg.org/cproc/qt6_base.git";
+        rev = "4506c8fa0b73486e28f5d1d4f30c9f5e1d8bb156";
+        hash = "sha256-kGFq5r0ks6KZM9jA/Q1gf0WMTQ+qGoj8XS4pAWk5b98=";
       };
     }
     {

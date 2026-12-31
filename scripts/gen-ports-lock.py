@@ -26,9 +26,17 @@ include $(PORT)
 _prefer = $(if $1,$1,$2)
 _file_name = $(call _prefer,$(NAME($1)),$(notdir $(URL($1))))
 
+# Include any implicit extra git downloads not listed in DOWNLOADS (e.g. mesa-minimal's generated.git)
+_ALL_DOWNLOADS := $(DOWNLOADS)
+ifneq ($(strip ${URL(generated)}),)
+  ifeq ($(filter generated.git,$(_ALL_DOWNLOADS)),)
+    _ALL_DOWNLOADS += generated.git
+  endif
+endif
+
 dump:
-	@echo "DOWNLOADS=$(DOWNLOADS)"
-	@$(foreach D,$(DOWNLOADS),\
+	@echo "DOWNLOADS=$(_ALL_DOWNLOADS)"
+	@$(foreach D,$(_ALL_DOWNLOADS),\
 	  echo "ITEM=$(D)"; \
 	  echo "  URL=$(URL($(basename $(D))))"; \
 	  echo "  SHA=$(SHA($(basename $(D))))"; \
@@ -162,7 +170,7 @@ def resolve_git_rev(url: str, rev: str) -> str:
     return lines[-1]
 
 
-def prefetch_git_sri(url: str, rev: str, sparse_path: str = "") -> str:
+def prefetch_git_sri(url: str, rev: str, sparse_path: str = "", orig_rev: str = "") -> str:
     """Clone (optionally sparse) into a temp dir without .git and compute Nix NAR sha256 SRI."""
     with tempfile.TemporaryDirectory() as tmp:
         repo_dir = f"{tmp}/repo"
@@ -199,16 +207,26 @@ def prefetch_git_sri(url: str, rev: str, sparse_path: str = "") -> str:
                 ["git", "-C", repo_dir, "remote", "add", "origin", url],
                 check=True,
             )
-            subprocess.run(
-                ["git", "-C", repo_dir, "fetch", "--depth", "1", "origin", rev],
-                check=True,
+            fetch_res = subprocess.run(
+                ["git", "-C", repo_dir, "-c", "http.version=HTTP/1.1", "fetch", "--depth", "1", "origin", rev],
+                check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-            subprocess.run(
-                ["git", "-C", repo_dir, "checkout", "-q", "FETCH_HEAD"],
-                check=True,
-            )
+            if fetch_res.returncode != 0 and orig_rev:
+                subprocess.run(
+                    ["git", "-C", repo_dir, "-c", "http.version=HTTP/1.1", "fetch", "--depth", "1", "origin", orig_rev],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                subprocess.run(["git", "-C", repo_dir, "checkout", "-q", rev], check=True)
+            else:
+                fetch_res.check_returncode()
+                subprocess.run(
+                    ["git", "-C", repo_dir, "checkout", "-q", "FETCH_HEAD"],
+                    check=True,
+                )
         subprocess.run(["rm", "-rf", f"{repo_dir}/.git"], check=True)
         sri = subprocess.check_output(
             ["nix", "hash", "path", "--type", "sha256", "--sri", repo_dir],
@@ -232,13 +250,46 @@ def main():
         default=["grub2", "stdcxx"],
         help="Extra ports to include beyond Sculpt depot dependencies",
     )
+    ap.add_argument(
+        "--desktop-pkgs",
+        nargs="*",
+        default=[
+            "themed_wm",
+            "sticks_blue_backdrop",
+            "system_shell",
+            "recall_fs",
+            "font",
+            "black_hole",
+            "clipboard",
+            "cpu_load_display",
+            "screenshot_trigger",
+            "touch_keyboard",
+            "file_vault",
+            "bsd_audio",
+            "record_play_mixer",
+            "acpica",
+            "system_clock-pc",
+            "pc_i2c_hid",
+            "wireguard",
+            "nic_router-nat",
+            "nano3d",
+            "pdf_view",
+            "top",
+            "mesa_gpu-cpu",
+            "mesa_gpu-intel",
+            "mesa_gears",
+            "qt6_textedit",
+            "vbox7",
+        ],
+        help="Desktop pkg recipes whose transitive ports should be included in the lockfile",
+    )
     args = ap.parse_args()
 
     seeds = [
         ("pkg", "sculpt"),
         ("pkg", "sculpt_drivers-pc"),
         ("src", "base-hw-pc"),
-    ]
+    ] + [("pkg", p) for p in args.desktop_pkgs]
     ports = sorted(set(discover_sculpt_ports(args.genode_dir, seeds)) | set(args.extra_ports))
     print(f"Discovered {len(ports)} ports: {', '.join(ports)}", file=sys.stderr)
 
@@ -271,7 +322,7 @@ def main():
                 cache_key = f"{port_name}_{it['id']}_{orig_rev}_{safe_sparse}"
                 if cache_key not in gits:
                     print(f"Prefetching {kind} for {port_name}/{it['id']} ({url} @ {resolved_rev} sparse='{sparse_path}')...", file=sys.stderr)
-                    sri = prefetch_git_sri(url, resolved_rev, sparse_path)
+                    sri = prefetch_git_sri(url, resolved_rev, sparse_path, orig_rev)
                     gits[cache_key] = {
                         "port": port_name,
                         "id": it["id"],

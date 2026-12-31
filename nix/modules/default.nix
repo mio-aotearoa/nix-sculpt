@@ -122,15 +122,18 @@ let
           genodeSrc
           genodeToolchain
           genodeContrib
-          sculptDepot
           ;
+        sculptDepot = cfg.depot.source;
         kernel = cfg.kernel;
         board = cfg.board;
         arch = cfg.arch;
         depotUser = cfg.depot.user;
+        depotMode = cfg.depot.mode;
         sculptProfileName = cfg.hostName;
         sculptProfileContent = generatedSculptSpec;
         deployHidContent = generatedDeployHid;
+        extraPresets = cfg.extraPresets;
+        extraDepotPackages = cfg.packages;
       };
 
       # Assemble NixOS-style system generation closure (toplevel)
@@ -157,6 +160,11 @@ let
         packages = map (p: p.pname or (builtins.baseNameOf (toString p))) cfg.packages;
       };
 
+      manifestFile = pkgs.writeText "sculpt-manifest.json" manifestJson;
+      writtenConfigFiles = lib.mapAttrs (
+        name: content: pkgs.writeText "sculpt-cfg-${lib.replaceStrings [ "/" ] [ "_" ] name}" content
+      ) configFiles;
+
       toplevel =
         pkgs.runCommand "sculpt-system-${cfg.hostName}-${sculptVersion}"
           {
@@ -165,38 +173,34 @@ let
             LC_ALL = "C.UTF-8";
           }
           ''
-                    mkdir -p "$out/boot" "$out/config/${sculptVersion}" "$out/depot"
+            mkdir -p "$out/boot" "$out/config/${sculptVersion}" "$out/depot"
 
-                    # 1. Boot artifacts & disk image
-                    cp -r "${sculptImage}/boot/." "$out/boot/"
-                    ln -s "${sculptImage}/sculpt.img" "$out/sculpt.img"
+            # 1. Boot artifacts & disk image
+            cp -r "${sculptImage}/boot/." "$out/boot/"
+            ln -s "${sculptImage}/sculpt.img" "$out/sculpt.img"
 
-                    # 2. Declarative HID config files for /config/${sculptVersion}/
-                    ${lib.concatStringsSep "\n" (
-                      lib.mapAttrsToList (name: content: ''
-                                    mkdir -p "$(dirname "$out/config/${sculptVersion}/${name}")"
-                                    cat > "$out/config/${sculptVersion}/${name}" <<'HIDEOF'
-                        ${content}
-                        HIDEOF
-                      '') configFiles
-                    )}
+            # 2. Declarative HID config files for /config/${sculptVersion}/
+            ${lib.concatStringsSep "\n" (
+              lib.mapAttrsToList (name: file: ''
+                mkdir -p "$(dirname "$out/config/${sculptVersion}/${name}")"
+                cp "${file}" "$out/config/${sculptVersion}/${name}"
+              '') writtenConfigFiles
+            )}
 
-                    # Validate generated deploy HID against Genode's official deploy.hsd schema!
-                    ${pkgs.tcl}/bin/tclsh "${genodeSrc}/tool/hid" check \
-                      --schema "${genodeSrc}/repos/gems/src/app/depot_deploy/deploy.hsd" \
-                      "$out/config/${sculptVersion}/deploy"
+            # Validate generated deploy HID against Genode's official deploy.hsd schema!
+            ${pkgs.tcl}/bin/tclsh "${genodeSrc}/tool/hid" check \
+              --schema "${genodeSrc}/repos/gems/src/app/depot_deploy/deploy.hsd" \
+              "$out/config/${sculptVersion}/deploy"
 
-                    # 3. Bundle custom Goa/depot packages into $out/depot
-                    ${lib.concatMapStringsSep "\n" (pkg: ''
-                      if [ -d "${pkg}/depot" ]; then
-                        cp -r --no-preserve=mode "${pkg}/depot/." "$out/depot/"
-                      fi
-                    '') cfg.packages}
+            # 3. Bundle custom Goa/depot packages into $out/depot
+            ${lib.concatMapStringsSep "\n" (pkg: ''
+              if [ -d "${pkg}/depot" ]; then
+                cp -r --no-preserve=mode "${pkg}/depot/." "$out/depot/"
+              fi
+            '') cfg.packages}
 
-                    # 4. System generation manifest
-                    cat > "$out/manifest.json" <<'JSONEOF'
-            ${manifestJson}
-            JSONEOF
+            # 4. System generation manifest
+            cp "${manifestFile}" "$out/manifest.json"
           '';
     in
     {
@@ -274,11 +278,32 @@ let
           description = "Preconfigured deploy presets included in the image.";
         };
 
+        extraPresets = lib.mkOption {
+          type = lib.types.attrsOf lib.types.lines;
+          default = { };
+          description = "Additional custom deploy presets (HID format) written to repos/gems/sculpt/deploy/<name>.";
+        };
+
         depot = {
           user = lib.mkOption {
             type = lib.types.str;
             default = "genodelabs";
             description = "Primary depot user used when building the base system.";
+          };
+
+          mode = lib.mkOption {
+            type = lib.types.enum [
+              "omit"
+              "tar"
+            ];
+            default = "omit";
+            description = "Sculpt DEPOT image mode: 'omit' skips depot.tar, 'tar' bakes referenced desktop packages into depot.tar inside sculpt.img.";
+          };
+
+          source = lib.mkOption {
+            type = lib.types.package;
+            default = sculptDepot;
+            description = "Source-built Sculpt depot derivation to pull packages from.";
           };
 
           providers = lib.mkOption {

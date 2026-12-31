@@ -3,26 +3,38 @@
   genodeSrc,
   genodeToolchain,
   genodeContrib,
+  genodeQt6Tools ? null,
   kernel ? "hw",
   board ? "pc",
   arch ? "x86_64",
   depotUser ? "genodelabs",
+  extraArchives ? [ ],
+  pnameSuffix ? "",
 }:
 
 let
   hostTools = import ./host-tools.nix { inherit pkgs; };
   toolArch = if arch == "x86_64" then "x86" else arch;
   baseArchive = "${depotUser}/bin/${arch}/base-${kernel}-${board}";
+  allArchives = [
+    baseArchive
+    "${depotUser}/pkg/${arch}/sculpt"
+    "${depotUser}/pkg/${arch}/sculpt_drivers-${board}"
+  ]
+  ++ extraArchives;
 in
 pkgs.stdenv.mkDerivation {
-  pname = "sculpt-depot-${board}-${kernel}";
+  pname = "sculpt-depot${pnameSuffix}-${board}-${kernel}";
   version = "26.10.1";
 
   src = genodeSrc;
 
-  nativeBuildInputs = hostTools.sculptBuildInputs ++ [
-    genodeToolchain
-  ];
+  nativeBuildInputs =
+    hostTools.sculptBuildInputs
+    ++ [
+      genodeToolchain
+    ]
+    ++ pkgs.lib.optional (genodeQt6Tools != null) genodeQt6Tools;
 
   hardeningDisable = [ "all" ];
   dontConfigure = true;
@@ -52,6 +64,11 @@ pkgs.stdenv.mkDerivation {
       fi
     done
 
+    ${pkgs.lib.optionalString (genodeQt6Tools != null) ''
+      sed -i 's|^QT_TOOLS_DIR = .*|QT_TOOLS_DIR ?= ${genodeQt6Tools}|' \
+        "$WORK_GENODE/repos/libports/lib/import/import-qt6.inc"
+    ''}
+
     export CROSS_DEV_PREFIX="${genodeToolchain}/bin/genode-${toolArch}-"
     export DEPOT_DIR="$WORK_GENODE/depot"
     mkdir -p "$DEPOT_DIR"
@@ -61,9 +78,7 @@ pkgs.stdenv.mkDerivation {
       -j"$NIX_BUILD_CORES" \
       UPDATE_VERSIONS=1 \
       CROSS_DEV_PREFIX="$CROSS_DEV_PREFIX" \
-      ${baseArchive} \
-      ${depotUser}/pkg/${arch}/sculpt \
-      ${depotUser}/pkg/${arch}/sculpt_drivers-${board}
+      ${pkgs.lib.concatStringsSep " \\\n      " allArchives}
 
     runHook postBuild
   '';

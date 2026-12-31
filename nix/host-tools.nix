@@ -38,9 +38,11 @@
 
   # Host tools needed to build Genode/Sculpt OS images & run scripts
   sculptBuildInputs = with pkgs; [
+    acpica-tools
     bc
     bison
     bzip2
+    cmake
     coreutils
     cpio
     diffutils
@@ -71,6 +73,7 @@
     (pkgs.writeShellScriptBin "nawk" ''exec ${pkgs.mawk}/bin/mawk "$@"'')
     mtools
     ncurses
+    ninja
     openssl
     parted
     perl
@@ -84,6 +87,7 @@
     which
     xorriso
     xz
+    yasm
     zlib
   ];
 

@@ -1,0 +1,174 @@
+# Full from-source Sculpt OS 26.10.1 Desktop configuration
+#
+# Boots straight into the Sculpt Window Manager desktop with wallpaper,
+# interactive terminal shell, CPU load monitor, audio + mixer, system clock,
+# ACPI support, and offline-bundled desktop packages (Mesa 3D, PDF viewer,
+# Nano3D, File Vault, WireGuard, Touch Keyboard, Screenshot Trigger, top, etc.).
+#
+# Build:   nix build .#sculpt-desktop
+# Boot VM: nix run .#sculpt-desktop-qemu
+# Switch:  nix run .#sculpt-rebuild -- switch --flake .#desktop --target /mnt/sculpt
+{
+  pkgs,
+  goaLib,
+  sculptDesktopDepot,
+  helloGoa,
+  ...
+}:
+
+{
+  sculpt = {
+    hostName = "nix-sculpt-desktop";
+    arch = "x86_64";
+    board = "pc";
+    kernel = "hw";
+    gpu = "intel";
+
+    # Pull from the full desktop depot and bake all desktop packages into depot.tar
+    # inside sculpt.img so the whole desktop boots and runs 100% offline.
+    depot = {
+      source = sculptDesktopDepot;
+      mode = "tar";
+      providers = [
+        "genodelabs"
+      ];
+    };
+
+    # Keep only presets whose packages are compiled 100% from source
+    presets = [
+      "empty"
+      "window_manager"
+      "nano3d"
+      "desktop_apps"
+    ];
+
+    # All menu options backed by our from-source desktop depot
+    menuOptions = [
+      "black_hole"
+      "audio"
+      "mixer"
+      "system_clock"
+      "acpi_support"
+      "recall_fs"
+      "touchpad"
+      "log_view"
+      "window_manager"
+      "system_shell"
+    ];
+
+    # Custom preset bundling additional desktop apps into depot.tar so they are
+    # immediately available offline inside Sculpt's GUI and deploy configs.
+    extraPresets.desktop_apps = ''
+      deploy | info: offline desktop applications bundle
+
+      + option board   | required: yes
+      + option sculpt  | required: yes
+      + option managed | required: yes
+      + option recall_fs
+      + option window_manager
+      + option system_shell
+      + option black_hole
+
+      + child wm_backdrop | pkg: sticks_blue_backdrop | priority: bg
+        + connect | + gui | + child gui | label: backdrop
+
+      + child cpu_load | pkg: cpu_load_display
+        + connect | + gui | + child wm
+
+      + child pdf_viewer | pkg: pdf_view
+        + connect
+          + gui | + child wm
+          + fs  | + child default_fs_rw
+
+      + child mesa_cpu | pkg: mesa_gpu-cpu
+        + provides
+          + gpu
+          + rom mesa_gpu.lib.so
+
+      + child mesa_intel | pkg: mesa_gpu-intel
+        + provides
+          + gpu
+          + rom mesa_gpu.lib.so
+
+      + child gears_demo | pkg: mesa_gears
+        + connect
+          + gui | + child wm
+          + gpu | + child mesa_cpu
+          + rom mesa_gpu.lib.so | + child mesa_cpu
+
+      + child nano3d_demo | pkg: nano3d
+        + connect | + gui | + child wm
+
+      + child qt6_editor | pkg: qt6_textedit
+        + connect
+          + gui | + child wm
+          + fs  | + child default_fs_rw
+          + rom mesa_gpu.lib.so | + child mesa_cpu
+
+      + child vbox7_vm | pkg: vbox7
+        + connect
+          + gui | + child wm
+          + gpu | + child mesa_cpu
+          + rom mesa_gpu.lib.so | + child mesa_cpu
+
+      + child file_vault | pkg: file_vault
+      + child wireguard_vpn | pkg: wireguard
+      + child nic_nat | pkg: nic_router-nat
+      + child touch_kbd | pkg: touch_keyboard
+        + connect | + gui | + child wm
+      + child screenshot | pkg: screenshot_trigger
+      + child top_monitor | pkg: top
+      + child themed_wm_pkg | pkg: themed_wm
+      + child font_pkg | pkg: font
+      + child clipboard_pkg | pkg: clipboard
+      -
+    '';
+
+    # Default desktop booted immediately on startup:
+    # Window manager + backdrop wallpaper + terminal shell + CPU monitor + audio/clock/ACPI
+    deploy = {
+      options = [
+        "recall_fs"
+        "window_manager"
+        "black_hole"
+        "system_shell"
+        "audio"
+        "mixer"
+        "system_clock"
+        "acpi_support"
+      ];
+
+      children = {
+        wm_backdrop = {
+          pkg = "sticks_blue_backdrop";
+          priority = "bg";
+          rawBody = ''
+            + connect | + gui | + child gui | label: backdrop
+            + config
+              + libc
+              + vfs
+                + rom genode_logo.png
+                + rom grid.png
+                + rom sticks_blue.png
+              + fill | color: #223344
+              + image | png: sticks_blue.png | alpha: 200 | scale: zoom | anchor: bottom_left
+              + image | png: grid.png        | alpha: 200 | tiled: yes
+              + image | png: genode_logo.png | alpha: 150 | anchor: bottom_right
+                                               xpos: -20 | ypos: -20
+          '';
+        };
+
+        cpu_load = {
+          pkg = "cpu_load_display";
+          rawBody = ''
+            + connect
+              + gui | + child wm
+          '';
+        };
+      };
+    };
+
+    # Also bundle our custom Goa-built package into the generation's depot
+    packages = [ helloGoa ];
+  };
+}

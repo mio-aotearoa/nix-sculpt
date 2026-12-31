@@ -1,0 +1,64 @@
+{
+  "nodes": {
+    "genode": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795157844,
+        "narHash": "sha256-R8IogBFwDp3bD5agRjvwl61qgy31aZFDMUQLWYjzPoE=",
+        "ref": "refs/tags/sculpt-26.10.1",
+        "rev": "22f087701d07d414fc5a036182b472971d72cc47",
+        "shallow": true,
+        "type": "git",
+        "url": "https://codeberg.org/genodelabs/genode.git"
+      },
+      "original": {
+        "ref": "refs/tags/sculpt-26.10.1",
+        "shallow": true,
+        "type": "git",
+        "url": "https://codeberg.org/genodelabs/genode.git"
+      }
+    },
+    "goa": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795710068,
+        "narHash": "sha256-7QZI8XYE4WhxCMbnz6+Xf6g5xzBGii79FuLfyFwZX9Y=",
+        "ref": "refs/heads/main",
+        "rev": "af01d1739b79cbbaf7579711d2d678808b5b60d4",
+        "shallow": true,
+        "type": "git",
+        "url": "https://codeberg.org/genodelabs/goa.git"
+      },
+      "original": {
+        "shallow": true,
+        "type": "git",
+        "url": "https://codeberg.org/genodelabs/goa.git"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1798585937,
+        "narHash": "sha256-cFFBlN1oB3vUYCTO5xXnLITRXejvLt/Nu7qx63hJFRs=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "0a961f2ba865a8881a7689536f72d7a37a9b0c9b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "genode": "genode",
+        "goa": "goa",
+        "nixpkgs": "nixpkgs"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

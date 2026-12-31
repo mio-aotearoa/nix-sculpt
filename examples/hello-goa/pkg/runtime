@@ -1,0 +1,9 @@
+runtime | ram: 8M | caps: 100 | binary: hello_goa
++ requires
+  + log
++ config
+  + libc | stdout: /dev/log | stderr: /dev/log
+  + vfs
+    + dir | name: dev
+      + log
+-

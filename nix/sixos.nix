@@ -184,6 +184,7 @@ let
             c = s.child;
             baseAttrs =
               lib.optionalAttrs ((c.pkg or null) != null) { pkg = c.pkg; }
+              // lib.optionalAttrs ((c.binary or null) != null) { binary = c.binary; }
               // lib.optionalAttrs ((c.version or null) != null) { version = c.version; }
               // lib.optionalAttrs ((c.priority or null) != null) { priority = c.priority; }
               // lib.optionalAttrs ((c.ram or null) != null) { ram = c.ram; }

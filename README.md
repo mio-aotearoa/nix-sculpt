@@ -14,17 +14,20 @@ See [docs/literature-research.md](docs/literature-research.md) for the backgroun
 6. **Nix-Native Genode Cross-Build Environment & Depot Builders** ([nix/genode-stdenv.nix](nix/genode-stdenv.nix), [nix/hid.nix](nix/hid.nix)):
    - Exposes `overlays.default` (`pkgs.sculpt` scoped via `lib.makeScope`), `sculptModules.default`, `templates.default` (`nix flake init -t`), and full `checks.x86_64-linux` (`nix flake check`).
    - `mkGenodePackage` & `mkSculptDepotPkg` compile native Genode `ld.lib.so` ELFs, verify zero Linux `libc.so.6` leakage, render structured Nix HID trees (`connect`, `provides`, `mkRuntimeHID`), and validate against Genode's `.hsd` schemas at build time.
-7. **Native Telegram Desktop (Zero Linux Kernel!) & Desktop Apps** ([nix/tdlib-genode.nix](nix/tdlib-genode.nix), [nix/sculpt-telegram.nix](nix/sculpt-telegram.nix), [examples/sculpt-telegram](examples/sculpt-telegram), [nix/appvm.nix](nix/appvm.nix)):
+7. **Native Nix 2.35 on Sculpt OS (Zero Linux Kernel!)** ([nix/nix-genode-deps.nix](nix/nix-genode-deps.nix), [nix/nix-genode.nix](nix/nix-genode.nix), [svcs/by-name/nix](svcs/by-name/nix)):
+   - Cross-compiles **real upstream Nix 2.35.6+1** (`libutil`, `libstore`, `libfetchers`, `libexpr`, `libflake`, `libmain`, `libcmd`, `nix` CLI, system triple `x86_64-genode`) 100% from source with `genode-x86-g++` (C++23) + modular cross-compiled static sysroot (`boost` 1.91, `sqlite3`, `libgit2`, `libblake3`, `brotli`, `zstd`, `libsodium`, `editline`, `bzip2`) linked natively against Genode's `ld.lib.so`, `libc`, `stdcxx`, `openssl-minimal`, `curl-minimal`, `libarchive`, `zlib`, `liblzma`, `vfs_lxip`, `vfs_pipe`, and `vfs_jitterentropy`.
+   - Packaged as `nixsculpt/pkg/nix/2.35.6` with SixOS services `svcs/by-name/nix` + `svcs/by-name/nix-terminal` (dedicated native Sculpt OS GUI terminal window), verified both statically (`nix flake check`: `nix-genode-elf` & `nix-genode-runtime`) and live in QEMU/KVM (`nix run .#sculpt-nix-selfhost-test`, which boots `base-hw` and builds a schema-validated Sculpt OS system closure inside Sculpt OS).
+8. **Native Telegram Desktop (Zero Linux Kernel!) & Desktop Apps** ([nix/tdlib-genode.nix](nix/tdlib-genode.nix), [nix/sculpt-telegram.nix](nix/sculpt-telegram.nix), [examples/sculpt-telegram](examples/sculpt-telegram), [nix/appvm.nix](nix/appvm.nix)):
    - **Native Sculpt Telegram (`sculpt-telegram` — ZERO Linux kernel, ZERO VM):** Official **Telegram TDLib 1.8.72** cross-compiled 100% from source for Genode `x86_64` (POSIX `poll()` + `vfs_pipe` + `openssl-minimal` + `zlib` + SQLite3) linked into a native **Qt 6.8.3 Widgets** desktop GUI (`ld.lib.so`, `libqgenode.lib.so`, `qt6_component.lib.so`, `vfs_lxip` DHCP TCP/IP).
    - **Other native Sculpt GUI apps** built 100% from source: Qt 6.8.3 (`qt6_textedit` + `qt6_base`/`libqgenode.lib.so`), `pdf_view`, `mesa_gears`, `nano3d`, `system_shell`, `cpu_load_display`, `touch_keyboard`.
    - **Optional Linux AppVM (`appvm-telegram`)** via Sculpt's native VirtualBox 7 hypervisor (`vbox7`) + declarative NixOS AppVMs (`lib.x86_64-linux.mkAppVm` / `packages.x86_64-linux.appvm-telegram`) for running unmodified upstream Linux apps (`telegram-desktop`, Firefox, etc.) when needed.
-8. **SixOS-Inspired Target & Service Composition** ([nix/sixos.nix](nix/sixos.nix), [svcs/by-name](svcs/by-name), [examples/sculpt-config/sixos-desktop.nix](examples/sculpt-config/sixos-desktop.nix)):
+9. **SixOS-Inspired Target & Service Composition** ([nix/sixos.nix](nix/sixos.nix), [svcs/by-name](svcs/by-name), [examples/sculpt-config/sixos-desktop.nix](examples/sculpt-config/sixos-desktop.nix)):
    - **Packages-as-Services (`svcs/by-name/<name>/service.nix`)**: Auto-discovered via isolated `lib.makeScope lib.callPackageWith` with explicit `dependsOn` service graphs and **structured Nix `connect`/`provides` attrsets** so `amjoseph/infuse.nix` can override any individual capability route (e.g. `svcs.sculpt-telegram.child.connect.nic.child.__assign = "wireguard_vpn";`).
-9. **NixOS-Style Module System & Generational Updater** ([nix/modules/default.nix](nix/modules/default.nix), [nix/hid.nix](nix/hid.nix), [scripts/sculpt-rebuild.sh](scripts/sculpt-rebuild.sh)):
+10. **NixOS-Style Module System & Generational Updater** ([nix/modules/default.nix](nix/modules/default.nix), [nix/hid.nix](nix/hid.nix), [scripts/sculpt-rebuild.sh](scripts/sculpt-rebuild.sh)):
    - Also supports `evalModules`-based configurations (`sculptConfigurations.default` / `sculptConfigurations.desktop`).
    - Validates generated Sculpt 26.10 HID configs against Genode's official `deploy.hsd` schema (`tool/hid check`).
    - `sculpt-rebuild` works on both `sculptTargets.<name>` (SixOS/infuse) and `sculptConfigurations.<name>` (NixOS modules) with atomic GRUB2 generations (`build`, `vm`, `install`, `switch`, `list-generations`, `rollback`).
-10. **Package Porting via Goa** ([nix/goa.nix](nix/goa.nix), [examples/hello-goa](examples/hello-goa)): Wraps Genode's Goa SDK and provides `lib.x86_64-linux.buildGoaPackage` to compile and export Sculpt depot packages (`src/`, `bin/`, `pkg/`) against the source-built depot.
+11. **Package Porting via Goa** ([nix/goa.nix](nix/goa.nix), [examples/hello-goa](examples/hello-goa)): Wraps Genode's Goa SDK and provides `lib.x86_64-linux.buildGoaPackage` to compile and export Sculpt depot packages (`src/`, `bin/`, `pkg/`) against the source-built depot.
 
 ## Quick Start
 
@@ -34,6 +37,12 @@ nix build .#sculpt-desktop
 
 # Boot the full Sculpt OS Desktop in QEMU (4 GiB RAM, USB tablet mouse, Intel HDA audio)
 nix run .#sculpt-desktop-qemu
+
+# Build real upstream Nix 2.35 natively for Sculpt OS (x86_64-genode — ZERO Linux kernel!)
+nix build .#nix-genode
+
+# Live QEMU/KVM self-hosting test: boot Sculpt OS (base-hw) and build a Sculpt system closure with Nix inside Sculpt OS
+nix run .#sculpt-nix-selfhost-test
 
 # Build native Sculpt OS Telegram Desktop (Qt 6.8.3 + official TDLib 1.8.72 — ZERO Linux kernel!)
 nix build .#sculpt-telegram
@@ -57,7 +66,7 @@ nix build .#hello-goa
 # Regenerate nix/ports-lock.nix after updating the pinned Genode flake input
 nix run .#gen-ports-lock
 
-# Run all flake checks (nixfmt, HID schemas for all 16 services, native Genode ELF symbol audit)
+# Run all flake checks (nixfmt, HID schemas for all 18 services, native Genode ELF symbol audits)
 nix flake check
 
 # Bootstrap a new declarative Sculpt OS desktop flake from our template

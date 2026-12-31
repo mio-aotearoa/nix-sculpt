@@ -163,13 +163,14 @@ case "$CMD" in
 
     KVM_ARGS=()
     if [ -w /dev/kvm ]; then
-      KVM_ARGS=(-enable-kvm -cpu host)
+      KVM_ARGS=(-enable-kvm -cpu Skylake-Client)
     else
-      KVM_ARGS=(-cpu max)
+      KVM_ARGS=(-cpu Skylake-Client)
     fi
 
     echo "Booting Sculpt OS generation in QEMU..."
     exec qemu-system-x86_64 \
+      -machine q35 \
       "${KVM_ARGS[@]}" \
       -m 2048 \
       -smp 2 \

@@ -10,6 +10,7 @@ GENODE_RUNTIME_LIBS = [
     "base-hw-pc/*/ld.lib.so",
     "libc/*/libc.lib.so",
     "libc/*/libm.lib.so",
+    "posix/*/posix.lib.so",
     "stdcxx/*/stdcxx.lib.so",
     "qt6_component/*/qt6_component.lib.so",
     "qt6_base/*/libQt6Core.lib.so",
@@ -17,6 +18,9 @@ GENODE_RUNTIME_LIBS = [
     "qt6_base/*/libQt6Widgets.lib.so",
     "openssl-minimal/*/libssl-minimal.lib.so",
     "openssl-minimal/*/libcrypto-minimal.lib.so",
+    "curl-minimal/*/curl-minimal.lib.so",
+    "libarchive/*/libarchive.lib.so",
+    "liblzma/*/liblzma.lib.so",
     "zlib/*/zlib.lib.so",
     "mesa-minimal/*/mesa-minimal.lib.so",
 ]
@@ -32,6 +36,11 @@ def main():
         sys.exit(f"ERROR: {bin_path} does not request Genode ld.lib.so!")
     if "libc.so.6" in elf_info:
         sys.exit(f"ERROR: Linux libc.so.6 leaked into {bin_path}!")
+    if "posix.lib.so" not in elf_info and "qt6_component.lib.so" not in elf_info:
+        sys.exit(
+            f"ERROR: {bin_path} links neither posix.lib.so nor qt6_component.lib.so "
+            "(missing Genode Libc::Component::construct entry point)!"
+        )
 
     defined = set()
     for pat in GENODE_RUNTIME_LIBS:

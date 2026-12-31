@@ -106,6 +106,7 @@
               extraScope = {
                 helloGoa = s.hello-goa;
                 sculptTelegram = s.sculpt-telegram;
+                nixGenode = s.nix-genode;
               };
             };
           in
@@ -178,6 +179,28 @@
               tdlibGenode = s.tdlib-genode;
             };
 
+            nix-genode-deps = import ./nix/nix-genode-deps.nix {
+              pkgs = final;
+              inherit (s) genodeStdenv;
+            };
+
+            nix-genode = import ./nix/nix-genode.nix {
+              pkgs = final;
+              inherit (s) genodeStdenv;
+              nixGenodeDeps = s.nix-genode-deps;
+            };
+
+            sculpt-nix-selfhost-test = import ./nix/sculpt-nix-selfhost-test.nix {
+              pkgs = final;
+              genodeSrc = genode;
+              genodeToolchain = s.genode-toolchain-x86;
+              genodeContrib = s.genode-contrib;
+              sculptDesktopDepot = s.sculpt-desktop-depot;
+              nixGenode = s.nix-genode;
+              infuseSrc = infuse;
+              nixpkgsSrc = nixpkgs;
+            };
+
             appvm-telegram = appvmLib.mkAppVm {
               name = "telegram";
               apps = p: [ p.telegram-desktop ];
@@ -216,6 +239,7 @@
                 sculptDesktopDepot = s.sculpt-desktop-depot;
                 helloGoa = s.hello-goa;
                 sculptTelegram = s.sculpt-telegram;
+                nixGenode = s.nix-genode;
               };
               modules = [ ./examples/sculpt-config/desktop.nix ];
             };
@@ -266,12 +290,13 @@
 
             KVM_ARGS=()
             if [ -w /dev/kvm ]; then
-              KVM_ARGS=(-enable-kvm -cpu host)
+              KVM_ARGS=(-enable-kvm -cpu Skylake-Client)
             else
-              KVM_ARGS=(-cpu max)
+              KVM_ARGS=(-cpu Skylake-Client)
             fi
 
             exec qemu-system-x86_64 \
+              -machine q35 \
               "''${KVM_ARGS[@]}" \
               -m ${toString ramMB} \
               -smp ${toString smp} \
@@ -317,7 +342,7 @@
         '';
       };
 
-      # Target exercising all 16 SixOS services + deep infuse.nix capability route override
+      # Target exercising all 18 SixOS services + deep infuse.nix capability route override
       allServicesTarget = sculpt.mkSculptTarget {
         infusions = [
           (import ./examples/sculpt-config/sixos-desktop.nix)
@@ -329,6 +354,7 @@
               "pdf-view"
             ];
             svcs.sculpt-telegram.child.connect.nic.child.__assign = "network";
+            svcs.nix.child.connect.nic.child.__assign = "network";
           }
         ];
       };
@@ -380,9 +406,12 @@
           hello-goa
           tdlib-genode
           sculpt-telegram
+          nix-genode-deps
+          nix-genode
           appvm-telegram
           goa
           ;
+        sculpt-nix-selfhost-test = sculpt.sculpt-nix-selfhost-test.image;
         default = sculpt.sculpt-desktop;
       };
 
@@ -401,6 +430,11 @@
           type = "app";
           program = "${sculpt-desktop-qemu}/bin/sculpt-desktop-qemu";
           meta.description = "Boot the full from-source Sculpt OS 26.10.1 desktop in QEMU";
+        };
+        sculpt-nix-selfhost-test = {
+          type = "app";
+          program = "${sculpt.sculpt-nix-selfhost-test.runner}/bin/sculpt-nix-selfhost-test";
+          meta.description = "Boot Sculpt OS (base-hw) in QEMU and build a Sculpt system closure natively with Nix 2.35";
         };
         gen-ports-lock = {
           type = "app";
@@ -448,7 +482,7 @@
         hid-all-services = sculpt.hid.checkHID {
           inherit pkgs;
           genodeSrc = genode;
-          name = "all-16-services-deploy";
+          name = "all-18-services-deploy";
           hidText = allServicesTarget.deployHid;
           schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
         };
@@ -466,6 +500,23 @@
             ''
               python3 "${./scripts/check-genode-elf.py}" \
                 "${sculpt.sculpt-telegram}/bin/sculpt_telegram" \
+                "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
+              touch "$out"
+            '';
+
+        nix-genode-runtime = sculpt.nix-genode.validatedRuntime;
+
+        nix-genode-elf =
+          pkgs.runCommand "check-nix-genode-elf"
+            {
+              nativeBuildInputs = with pkgs; [
+                binutils
+                python3
+              ];
+            }
+            ''
+              python3 "${./scripts/check-genode-elf.py}" \
+                "${sculpt.nix-genode}/bin/nix" \
                 "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
               touch "$out"
             '';

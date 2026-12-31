@@ -195,25 +195,13 @@ let
               }
               {
                 tag = "device";
-                children = [
-                  {
-                    tag = "jitterentropy";
-                    attrs = {
-                      name = "random";
-                    };
-                  }
-                ];
+                name = "random";
+                children = [ { tag = "jitterentropy"; } ];
               }
               {
                 tag = "device";
-                children = [
-                  {
-                    tag = "jitterentropy";
-                    attrs = {
-                      name = "urandom";
-                    };
-                  }
-                ];
+                name = "urandom";
+                children = [ { tag = "jitterentropy"; } ];
               }
             ];
           }

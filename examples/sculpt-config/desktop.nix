@@ -14,6 +14,7 @@
   sculptDesktopDepot,
   helloGoa,
   sculptTelegram,
+  nixGenode,
   ...
 }:
 
@@ -120,6 +121,24 @@
           + rtc                 | + child system_clock
           + fs                  | + child default_fs_rw
           + rom mesa_gpu.lib.so | + child mesa_cpu
+
+      + child nix_terminal | binary: terminal | caps: 120 | ram: 8M
+        + provides | + terminal
+        + config
+        | + initial | width: 800 | height: 520
+        | + vfs | + dir font | + fs | label: font -> /
+        + connect
+          + gui            | + child wm
+          + fs font        | + child font
+          + rom vfs.lib.so | + parent
+          + rom terminal   | + parent
+
+      + child nix | pkg: ${nixGenode.pkgRef}
+        + connect
+          + terminal | + child nix_terminal
+          + nic      | + child network
+          + rtc      | + child system_clock
+          + fs       | + child default_fs_rw
 
       + child vbox7_vm | pkg: vbox7
         + connect
@@ -241,10 +260,11 @@
       };
     };
 
-    # Also bundle our custom Goa-built and native Qt6+TDLib Telegram packages into the depot
+    # Also bundle our custom Goa-built, native Qt6+TDLib Telegram, and native Nix 2.35 packages
     packages = [
       helloGoa
       sculptTelegram
+      nixGenode
     ];
   };
 }

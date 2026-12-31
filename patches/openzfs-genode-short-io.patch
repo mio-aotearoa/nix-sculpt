@@ -1,6 +1,96 @@
 --- a/lib/libzpool/kernel.c
 +++ b/lib/libzpool/kernel.c
-@@ -1291,6 +1291,22 @@
+@@ -775,9 +775,18 @@
+ const char *urandom_path = "/dev/urandom";
+ static int random_fd = -1, urandom_fd = -1;
+ 
++#ifdef __GENODE_ZFS__
++extern int genode_memvdev_active(void);
++extern void genode_prng_fill(uint8_t *ptr, size_t len);
++#endif
++
+ void
+ random_init(void)
+ {
++#ifdef __GENODE_ZFS__
++	if (genode_memvdev_active())
++		return;
++#endif
+ 	VERIFY((random_fd = open(random_path, O_RDONLY | O_CLOEXEC)) != -1);
+ 	VERIFY((urandom_fd = open(urandom_path, O_RDONLY | O_CLOEXEC)) != -1);
+ }
+@@ -785,6 +794,10 @@
+ void
+ random_fini(void)
+ {
++#ifdef __GENODE_ZFS__
++	if (random_fd == -1 && urandom_fd == -1)
++		return;
++#endif
+ 	close(random_fd);
+ 	close(urandom_fd);
+ 
+@@ -795,6 +808,12 @@
+ static int
+ random_get_bytes_common(uint8_t *ptr, size_t len, int fd)
+ {
++#ifdef __GENODE_ZFS__
++	if (fd == -1 && genode_memvdev_active()) {
++		genode_prng_fill(ptr, len);
++		return (0);
++	}
++#endif
+ 	size_t resid = len;
+ 	ssize_t bytes;
+ 
+@@ -1174,6 +1193,14 @@
+  *
+  * Returns 0 on success underlying error on failure.
+  */
++#ifdef __GENODE_ZFS__
++extern int genode_memvdev_open(const char *path);
++extern int genode_memvdev_is_fd(int fd);
++extern ssize_t genode_memvdev_pread(int fd, void *buf, size_t count, loff_t off);
++extern ssize_t genode_memvdev_pwrite(int fd, const void *buf, size_t count, loff_t off);
++extern int genode_memvdev_getattr(int fd, uint64_t *size_out);
++#endif
++
+ int
+ zfs_file_open(const char *path, int flags, int mode, cred_t *cr,
+     zfs_file_t **fpp)
+@@ -1186,6 +1213,21 @@
+ 	zfs_file_t *fp;
+ 	struct stat64 st;
+ 
++#ifdef __GENODE_ZFS__
++	if (strncmp(path, "/mem/", 5) == 0) {
++		fd = genode_memvdev_open(path);
++		if (fd == -1)
++			return (ENOENT);
++		fp = umem_zalloc(sizeof (zfs_file_t), UMEM_NOFAIL);
++		fp->f_fd = fd;
++		fp->f_dump_fd = -1;
++		*fpp = fp;
++		return (0);
++	}
++	if (genode_memvdev_active())
++		return (ENOENT);
++#endif
++
+ 	if (!(flags & O_CREAT) && stat64(path, &st) == -1)
+ 		return (errno);
+ 
+@@ -1232,6 +1274,9 @@
+ void
+ zfs_file_close(zfs_file_t *fp)
+ {
++#ifdef __GENODE_ZFS__
++	if (!genode_memvdev_is_fd(fp->f_fd))
++#endif
+ 	close(fp->f_fd);
+ 	if (fp->f_dump_fd != -1)
+ 		close(fp->f_dump_fd);
+@@ -1291,6 +1336,28 @@
  	 * system calls so that the process can be killed in between.
  	 * This is used by ztest to simulate realistic failure modes.
  	 */
@@ -10,20 +100,26 @@
 +	(void)split;
 +	done = 0;
 +	rc = 0;
-+	while ((size_t)done < count) {
-+		rc = pwrite64(fp->f_fd, (const char *)buf + done,
-+		    count - (size_t)done, pos + done);
-+		if (rc <= 0)
-+			break;
-+		done += rc;
++	if (genode_memvdev_is_fd(fp->f_fd)) {
++		done = genode_memvdev_pwrite(fp->f_fd, buf, count, pos);
++		if (done < 0)
++			rc = -1;
++	} else {
++		while ((size_t)done < count) {
++			rc = pwrite64(fp->f_fd, (const char *)buf + done,
++			    count - (size_t)done, pos + done);
++			if (rc <= 0)
++				break;
++			done += rc;
++		}
++		if (rc > 0)
++			rc = 0;
 +	}
-+	if (rc > 0)
-+		rc = 0;
 +#else
  	sectors = count >> ashift;
  	split = (sectors > 0 ? rand() % sectors : 0) << ashift;
  	rc = pwrite64(fp->f_fd, buf, split, pos);
-@@ -1299,6 +1315,7 @@
+@@ -1299,6 +1366,7 @@
  		rc = pwrite64(fp->f_fd, (char *)buf + split,
  		    count - split, pos + split);
  	}
@@ -31,28 +127,62 @@
  #ifdef __linux__
  	if (rc == -1 && errno == EINVAL) {
  		/*
-@@ -1370,7 +1387,21 @@
+@@ -1370,7 +1438,25 @@
  {
  	ssize_t rc;
  
 +#ifdef __GENODE_ZFS__
-+	ssize_t total = 0;
-+	rc = 0;
-+	while ((size_t)total < count) {
-+		rc = pread64(fp->f_fd, (char *)buf + total,
-+		    count - (size_t)total, off + total);
-+		if (rc <= 0)
-+			break;
-+		total += rc;
++	if (genode_memvdev_is_fd(fp->f_fd)) {
++		rc = genode_memvdev_pread(fp->f_fd, buf, count, off);
++	} else {
++		ssize_t total = 0;
++		rc = 0;
++		while ((size_t)total < count) {
++			rc = pread64(fp->f_fd, (char *)buf + total,
++			    count - (size_t)total, off + total);
++			if (rc <= 0)
++				break;
++			total += rc;
++		}
++		if (rc >= 0)
++			rc = total;
 +	}
-+	if (rc >= 0)
-+		rc = total;
 +#else
  	rc = pread64(fp->f_fd, buf, count, off);
 +#endif
  	if (rc < 0) {
  #ifdef __linux__
  		/*
+@@ -1438,6 +1524,17 @@
+ {
+ 	struct stat64 st;
+ 
++#ifdef __GENODE_ZFS__
++	if (genode_memvdev_is_fd(fp->f_fd)) {
++		uint64_t sz = 0;
++		if (genode_memvdev_getattr(fp->f_fd, &sz) != 0)
++			return (EIO);
++		zfattr->zfa_size = sz;
++		zfattr->zfa_mode = S_IFREG | 0644;
++		return (0);
++	}
++#endif
++
+ 	if (fstat64_blk(fp->f_fd, &st) == -1)
+ 		return (errno);
+ 
+@@ -1460,6 +1557,11 @@
+ {
+ 	(void) flags;
+ 
++#ifdef __GENODE_ZFS__
++	if (genode_memvdev_is_fd(fp->f_fd))
++		return (0);
++#endif
++
+ 	if (fsync(fp->f_fd) < 0)
+ 		return (errno);
+ 
 --- a/lib/libzutil/zutil_import.c
 +++ b/lib/libzutil/zutil_import.c
 @@ -951,9 +951,22 @@

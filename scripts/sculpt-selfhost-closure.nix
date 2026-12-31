@@ -34,6 +34,10 @@ let
       pname = "nix-genode";
       pkgRef = "nixsculpt/pkg/nix/2.35.6";
     };
+    zfsGenode = {
+      pname = "zfs-genode";
+      pkgRef = "nixsculpt/pkg/zfs_sculpt/2.4.5";
+    };
   };
 
   baseSvcs = lib.makeScope lib.callPackageWith (
@@ -88,6 +92,7 @@ let
       "hello-goa"
       "sculpt-telegram"
       "nix"
+      "zfs"
     ];
     svcs = lib.genAttrs svcNames (n: baseSvcs.${n});
   };

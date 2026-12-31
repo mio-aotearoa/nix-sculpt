@@ -170,8 +170,7 @@
 
             tdlib-genode = import ./nix/tdlib-genode.nix {
               pkgs = final;
-              genodeToolchain = s.genode-toolchain-x86;
-              sculptDepot = s.sculpt-desktop-depot;
+              inherit (s) genodeStdenv;
             };
 
             sculpt-telegram = import ./nix/sculpt-telegram.nix {
@@ -197,13 +196,19 @@
             };
 
             libzpool-genode = s.zfs-genode.libzpoolGenode;
+            vfs-zfs-genode = s.zfs-genode.vfsZfsLib;
 
-            sculpt-nix-selfhost-test = import ./nix/sculpt-nix-selfhost-test.nix {
+            mkGenodeQemuTest = import ./nix/mk-genode-qemu-test.nix {
               pkgs = final;
               genodeSrc = genode;
               genodeToolchain = s.genode-toolchain-x86;
               genodeContrib = s.genode-contrib;
               sculptDesktopDepot = s.sculpt-desktop-depot;
+            };
+
+            sculpt-nix-selfhost-test = import ./nix/sculpt-nix-selfhost-test.nix {
+              pkgs = final;
+              inherit (s) mkGenodeQemuTest;
               nixGenode = s.nix-genode;
               infuseSrc = infuse;
               nixpkgsSrc = nixpkgs;
@@ -211,10 +216,7 @@
 
             sculpt-zfs-test = import ./nix/sculpt-zfs-test.nix {
               pkgs = final;
-              genodeSrc = genode;
-              genodeToolchain = s.genode-toolchain-x86;
-              genodeContrib = s.genode-contrib;
-              sculptDesktopDepot = s.sculpt-desktop-depot;
+              inherit (s) mkGenodeQemuTest;
               zfsGenode = s.zfs-genode;
             };
 
@@ -402,6 +404,7 @@
           loadServicesDir
           mkAppVm
           mkGenodePackage
+          mkGenodeQemuTest
           mkSculptDepotPkg
           mkSculptTarget
           resolveServiceGraph
@@ -429,6 +432,7 @@
           nix-genode-deps
           nix-genode
           libzpool-genode
+          vfs-zfs-genode
           zfs-genode
           appvm-telegram
           goa
@@ -578,6 +582,21 @@
             ''
               python3 "${./scripts/check-genode-elf.py}" \
                 "${sculpt.zfs-genode}/bin/zfs_sculpt" \
+                "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
+              touch "$out"
+            '';
+
+        vfs-zfs-elf =
+          pkgs.runCommand "check-vfs-zfs-elf"
+            {
+              nativeBuildInputs = with pkgs; [
+                binutils
+                python3
+              ];
+            }
+            ''
+              python3 "${./scripts/check-genode-elf.py}" \
+                "${sculpt.vfs-zfs-genode}/lib/vfs_zfs.lib.so" \
                 "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
               touch "$out"
             '';

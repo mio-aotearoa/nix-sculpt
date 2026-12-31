@@ -1,25 +1,20 @@
-# Live QEMU/KVM test for native OpenZFS 2.4.5 (`libzpool` + `zfs_sculpt`) on Sculpt OS (base-hw)
+# Live QEMU/KVM test for native OpenZFS 2.4.5 (`libzpool` + `zfs_sculpt` + `vfs_zfs.lib.so`) on Sculpt OS (base-hw)
 #
-# Boots Genode's base-hw microkernel in QEMU/KVM (ZERO Linux kernel, ZERO VM) and runs
-# `/bin/zfs_sculpt self-test /tmp/tank.img` natively:
-#   1. Creates a real 64 MiB OpenZFS 2.4.5 pool `tank` (vdev labels, Uberblocks, MOS)
-#   2. Creates ZFS dataset `tank/sculpt`
-#   3. Writes files via DMU objects + ZAP directory with Fletcher4 checksums & CoW TXGs
-#   4. Takes a Copy-on-Write snapshot `tank/sculpt@snap1`
-#   5. Mutates live data and exports the pool
-#   6. Re-imports `tank` from disk and verifies snapshot immutability vs live data
+# Boots Genode's base-hw microkernel in QEMU/KVM (ZERO Linux kernel, ZERO VM) and runs:
+#   Phase 1: `/bin/zfs_sculpt self-test /tmp/tank.img`
+#     - Pool create, dataset create with ZSTD compression (16:1 physical < logical verified),
+#       CoW snapshot, CoW clone, live overwrite, pool export, disk re-import, atomic rollback
+#   Phase 2: `/bin/vfs_zfs_test` (pure POSIX binary with ZERO OpenZFS linkage!)
+#     - Dynamically loads `vfs_zfs.lib.so` via Genode `<vfs> + dir zfs | + zfs | ...`
+#     - Executes POSIX `mkdir`, `open`, `write`, `fsync`, `stat`, `opendir`/`readdir`,
+#       `rename`, `unlink`, `read` directly on `/zfs` backed by OpenZFS 2.4.5 + ZSTD
 {
   pkgs,
-  genodeSrc,
-  genodeToolchain,
-  genodeContrib,
-  sculptDesktopDepot,
+  mkGenodeQemuTest,
   zfsGenode,
 }:
 
 let
-  hostTools = import ./host-tools.nix { inherit pkgs; };
-
   genodeRunScript = pkgs.writeText "sculpt_zfs_test.run" ''
     create_boot_directory
 
@@ -57,7 +52,7 @@ let
     + start timer | caps: 100 | ram: 2M
       + provides | + service Timer
 
-    + start vfs | caps: 1000 | ram: 256M
+    + start vfs | caps: 2000 | ram: 384M
       + provides | + service File_system
       + config
       | + vfs
@@ -78,7 +73,7 @@ let
           + parent
           + any-child
 
-    + start vfs_rom | caps: 400 | ram: 64M
+    + start vfs_rom | caps: 600 | ram: 96M
       + binary cached_fs_rom
       + provides | + service ROM
       + config
@@ -87,7 +82,6 @@ let
         + any-service         | + parent
 
     + start /bin/zfs_sculpt | caps: 2000 | ram: 512M
-      + exit | propagate: yes
       + config
       | + libc
       |   stdin: /dev/null | stdout: /dev/log | stderr: /dev/log
@@ -104,143 +98,51 @@ let
         + any-service
           + parent
           + any-child
+
+    + start /bin/vfs_zfs_test | caps: 2000 | ram: 512M
+      + config
+      | + libc
+      |   stdin: /dev/null | stdout: /dev/log | stderr: /dev/log
+      |   rtc:   /dev/rtc  | pipe:   /pipe    | rng: /dev/urandom
+      | | + pthread | placement: single-cpu
+      | + vfs
+      | | + fs
+      | | + dir zfs | + zfs | vdev: /mem/vfstank | pool: vfstank | ds: vfstank/root
+      | + arg | value: vfs_zfs_test
+      + route
+        + service File_system                       | + child vfs
+        + service ROM | label_last: vfs_zfs.lib.so  | + child vfs_rom
+        + service ROM | label_suffix: .lib.so       | + parent
+        + service ROM | label_last: /bin/vfs_zfs_test | + child vfs_rom
+        + any-service
+          + parent
+          + any-child
     -
     }
 
     build_boot_image { zfs-sculpt.tar }
   '';
-
-  image = pkgs.stdenv.mkDerivation {
-    pname = "sculpt-zfs-test-image";
-    version = "26.10.1";
-    src = genodeSrc;
-
-    nativeBuildInputs = hostTools.sculptBuildInputs ++ [
-      genodeToolchain
-    ];
-
-    hardeningDisable = [ "all" ];
-    dontConfigure = true;
-    dontFixup = true;
-    LANG = "C.UTF-8";
-    LC_ALL = "C.UTF-8";
-
-    buildPhase = ''
-      runHook preBuild
-
-      export HOME="$TMPDIR/home"
-      mkdir -p "$HOME"
-
-      export WORK_GENODE="$TMPDIR/genode"
-      cp -r . "$WORK_GENODE"
-      chmod -R u+w "$WORK_GENODE"
-
-      cp -r "${sculptDesktopDepot}/recipe-hashes/repos/." "$WORK_GENODE/repos/"
-      rm -rf "$WORK_GENODE/contrib" "$WORK_GENODE/depot"
-      mkdir -p "$WORK_GENODE/contrib" "$WORK_GENODE/depot"
-      cp -a --reflink=auto "${genodeContrib}"/grub2-* "$WORK_GENODE/contrib/"
-      chmod -R u+w "$WORK_GENODE/contrib"
-      cp -a --reflink=auto "${sculptDesktopDepot}/depot/." "$WORK_GENODE/depot/"
-      chmod -R u+w "$WORK_GENODE/depot"
-
-      patchShebangs "$WORK_GENODE/tool"
-      cp "${genodeRunScript}" "$WORK_GENODE/repos/gems/run/sculpt_zfs_test.run"
-
-      export CROSS_DEV_PREFIX="${genodeToolchain}/bin/genode-x86-"
-      export DEPOT_DIR="$WORK_GENODE/depot"
-
-      make -f "$WORK_GENODE/tool/create_builddir" x86_64
-      printf 'CROSS_DEV_PREFIX = %s\n' "$CROSS_DEV_PREFIX" > "$WORK_GENODE/build/x86_64/etc/tools.conf"
-
-      printf '%s\n' \
-        "GENODE_DIR := $WORK_GENODE" \
-        'BASE_DIR   := $(GENODE_DIR)/repos/base' \
-        "CONTRIB_DIR := $WORK_GENODE/contrib" \
-        "MAKE += -j$NIX_BUILD_CORES" \
-        "SPECS += x86_64" \
-        'REPOSITORIES += $(GENODE_DIR)/repos/base-hw' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/base' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/os' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/gems' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/libports' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/ports' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/pc' \
-        "RUN_OPT = --include boot_dir/hw --include image/disk" \
-        > "$WORK_GENODE/build/x86_64/etc/build.conf"
-
-      mkdir -p "$TMPDIR/zfs-tar/bin" "$WORK_GENODE/build/x86_64/bin"
-      cp "${zfsGenode}/bin/zfs_sculpt" "$TMPDIR/zfs-tar/bin/zfs_sculpt"
-      chmod 0755 "$TMPDIR/zfs-tar/bin/zfs_sculpt"
-      tar -cf "$WORK_GENODE/build/x86_64/bin/zfs-sculpt.tar" -C "$TMPDIR/zfs-tar" .
-
-      make -C "$WORK_GENODE/build/x86_64" \
-        run/sculpt_zfs_test \
-        KERNEL=hw \
-        BOARD=pc \
-        DEPOT_USER=genodelabs \
-        CROSS_DEV_PREFIX="$CROSS_DEV_PREFIX"
-
-      runHook postBuild
-    '';
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p "$out"
-      cp "$WORK_GENODE/build/x86_64/var/run/sculpt_zfs_test.img" "$out/sculpt-zfs-test.img"
-      runHook postInstall
-    '';
-  };
-
-  runner = pkgs.writeShellApplication {
-    name = "sculpt-zfs-test";
-    runtimeInputs = with pkgs; [
-      coreutils
-      gnugrep
-      qemu
-    ];
-    text = ''
-      set -euo pipefail
-      TMP_DIR="$(mktemp -d)"
-      trap 'rm -rf "$TMP_DIR"' EXIT
-      cp "${image}/sculpt-zfs-test.img" "$TMP_DIR/disk.img"
-      chmod u+w "$TMP_DIR/disk.img"
-
-      KVM_ARGS=()
-      if [ -w /dev/kvm ]; then
-        KVM_ARGS=(-enable-kvm -cpu Skylake-Client)
-      else
-        KVM_ARGS=(-cpu Skylake-Client)
-      fi
-
-      echo "Booting Sculpt OS (base-hw) + native OpenZFS 2.4.5 self-test in QEMU..."
-      qemu-system-x86_64 \
-        -machine q35 \
-        "''${KVM_ARGS[@]}" \
-        -m 2048 \
-        -smp 2 \
-        -drive format=raw,file="$TMP_DIR/disk.img" \
-        -display none \
-        -serial "file:$TMP_DIR/serial.log" \
-        -no-reboot 2>/dev/null &
-      QPID=$!
-
-      for _ in $(seq 1 90); do
-        if [ -f "$TMP_DIR/serial.log" ] && grep -qE 'SCULPT_OPENZFS_2_4_5_TEST_PASSED|child "init" exited' "$TMP_DIR/serial.log"; then
-          sleep 1
-          break
-        fi
-        sleep 1
-      done
-
-      kill "$QPID" 2>/dev/null || true
-      wait "$QPID" 2>/dev/null || true
-
-      cat "$TMP_DIR/serial.log"
-      grep -q 'SCULPT_OPENZFS_2_4_5_TEST_PASSED' "$TMP_DIR/serial.log"
-      grep -q 'child "init" exited with exit value 0' "$TMP_DIR/serial.log"
-    '';
-  };
 in
-{
-  inherit image runner;
+mkGenodeQemuTest {
+  name = "sculpt-zfs-test";
+  runName = "sculpt_zfs_test";
+  runScript = genodeRunScript;
+  passMarkers = [
+    "SCULPT_OPENZFS_2_4_5_TEST_PASSED"
+    "SCULPT_VFS_ZFS_PLUGIN_PASSED"
+    ''child "/bin/zfs_sculpt" exited with exit value 0''
+    ''child "/bin/vfs_zfs_test" exited with exit value 0''
+  ];
+  requireInitExit = false;
+  banner = "Booting Sculpt OS (base-hw) + OpenZFS 2.4.5 (ZSTD/clone/rollback + native vfs_zfs.lib.so) in QEMU...";
+  ramMB = 2048;
+  timeoutSeconds = 120;
+  prepareBinPhase = ''
+    mkdir -p "$TMPDIR/zfs-tar/bin"
+    cp "${zfsGenode}/bin/zfs_sculpt" "$TMPDIR/zfs-tar/bin/zfs_sculpt"
+    cp "${zfsGenode.vfsZfsLib}/bin/vfs_zfs_test" "$TMPDIR/zfs-tar/bin/vfs_zfs_test"
+    cp "${zfsGenode.vfsZfsLib}/lib/vfs_zfs.lib.so" "$TMPDIR/zfs-tar/vfs_zfs.lib.so"
+    chmod 0755 "$TMPDIR/zfs-tar/bin/zfs_sculpt" "$TMPDIR/zfs-tar/bin/vfs_zfs_test" "$TMPDIR/zfs-tar/vfs_zfs.lib.so"
+    tar -cf "$WORK_GENODE/build/x86_64/bin/zfs-sculpt.tar" -C "$TMPDIR/zfs-tar" .
+  '';
 }

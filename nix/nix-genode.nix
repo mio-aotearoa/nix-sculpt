@@ -28,6 +28,11 @@ let
     pname = "nix-genode-bin";
     version = nixVersion;
     src = nixSrc;
+    patches = [ ../patches/nix-2.35-genode.patch ];
+
+    postPatch = ''
+      cp "${./nix/genode-posix-compat.cc}" src/nix/genode-posix-compat.cc
+    '';
 
     nativeBuildInputs = with pkgs; [
       bison
@@ -53,9 +58,6 @@ let
       ln -sf "$CURL_BIN/curl-minimal.lib.so" "$TMPDIR/genode-libs/curl-minimal.lib.so"
       ln -sf "$LIBARCHIVE_BIN/libarchive.lib.so" "$TMPDIR/genode-libs/libarchive.lib.so"
       ln -sf "$LZMA_BIN/liblzma.lib.so" "$TMPDIR/genode-libs/liblzma.lib.so"
-
-      # 2. Apply minimal Genode portability patches
-      python3 "${../scripts/patch-nix-genode.py}"
 
       # Ensure Boost is found from our cross-compiled sysroot
       export BOOST_ROOT="${nixGenodeDeps}"
@@ -118,45 +120,53 @@ let
     children = [
       {
         tag = "arg";
-        name = "nix";
+        attrs = {
+          value = "nix";
+        };
       }
       {
         tag = "arg";
-        name = "--extra-experimental-features";
+        attrs = {
+          value = "--extra-experimental-features";
+        };
       }
       {
         tag = "arg";
-        name = "nix-command flakes";
+        attrs = {
+          value = "nix-command flakes";
+        };
       }
       {
         tag = "arg";
-        name = "repl";
+        attrs = {
+          value = "repl";
+        };
       }
       {
         tag = "env";
-        name = "HOME";
         attrs = {
+          key = "HOME";
           value = "/nix/home";
         };
       }
       {
         tag = "env";
-        name = "TMPDIR";
         attrs = {
+          key = "TMPDIR";
           value = "/tmp";
         };
       }
       {
         tag = "env";
-        name = "NIX_CONF_DIR";
         attrs = {
+          key = "NIX_CONF_DIR";
           value = "/etc/nix";
         };
       }
       {
         tag = "env";
-        name = "NIX_USER_CONF_FILES";
         attrs = {
+          key = "NIX_USER_CONF_FILES";
           value = "/nix/etc/nix.conf";
         };
       }

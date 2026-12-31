@@ -538,3 +538,117 @@ int pthread_setname_np(pthread_t thread, const char *name) {
 int pthread_getthreadid_np(void) {
     return (int)(uintptr_t)pthread_self();
 }
+
+/* ---- Deadlock-free Genode memory-dataspace vdev table (`mem://...`) ----
+ * Allows `vfs_zfs.lib.so` to serve OpenZFS I/O on a Genode `Attached_ram_dataspace`
+ * without re-entering Libc's global VFS mutex from ZFS background zio/txg threads.
+ */
+#define GENODE_MEMVDEV_MAX 8
+#define GENODE_MEMVDEV_FD_BASE (-1000)
+
+typedef struct {
+    char name[128];
+    uint8_t *base;
+    uint64_t size;
+    int in_use;
+} genode_memvdev_t;
+
+static genode_memvdev_t g_memvdevs[GENODE_MEMVDEV_MAX];
+
+int genode_memvdev_register(const char *path, void *base, uint64_t size) {
+    for (int i = 0; i < GENODE_MEMVDEV_MAX; i++) {
+        if (g_memvdevs[i].in_use && strcmp(g_memvdevs[i].name, path) == 0) {
+            g_memvdevs[i].base = (uint8_t *)base;
+            g_memvdevs[i].size = size;
+            return 0;
+        }
+    }
+    for (int i = 0; i < GENODE_MEMVDEV_MAX; i++) {
+        if (!g_memvdevs[i].in_use) {
+            snprintf(g_memvdevs[i].name, sizeof(g_memvdevs[i].name), "%s", path);
+            g_memvdevs[i].base = (uint8_t *)base;
+            g_memvdevs[i].size = size;
+            g_memvdevs[i].in_use = 1;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+int genode_memvdev_open(const char *path) {
+    for (int i = 0; i < GENODE_MEMVDEV_MAX; i++) {
+        if (g_memvdevs[i].in_use && strcmp(g_memvdevs[i].name, path) == 0)
+            return GENODE_MEMVDEV_FD_BASE - i;
+    }
+    return -1;
+}
+
+int genode_memvdev_is_fd(int fd) {
+    int idx = GENODE_MEMVDEV_FD_BASE - fd;
+    return (idx >= 0 && idx < GENODE_MEMVDEV_MAX && g_memvdevs[idx].in_use) ? 1 : 0;
+}
+
+ssize_t genode_memvdev_pread(int fd, void *buf, size_t count, off_t off) {
+    int idx = GENODE_MEMVDEV_FD_BASE - fd;
+    if (idx < 0 || idx >= GENODE_MEMVDEV_MAX || !g_memvdevs[idx].in_use || off < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    uint64_t uoff = (uint64_t)off;
+    if (uoff >= g_memvdevs[idx].size)
+        return 0;
+    uint64_t avail = g_memvdevs[idx].size - uoff;
+    size_t n = (avail < (uint64_t)count) ? (size_t)avail : count;
+    memcpy(buf, g_memvdevs[idx].base + uoff, n);
+    return (ssize_t)n;
+}
+
+ssize_t genode_memvdev_pwrite(int fd, const void *buf, size_t count, off_t off) {
+    int idx = GENODE_MEMVDEV_FD_BASE - fd;
+    if (idx < 0 || idx >= GENODE_MEMVDEV_MAX || !g_memvdevs[idx].in_use || off < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    uint64_t uoff = (uint64_t)off;
+    if (uoff >= g_memvdevs[idx].size) {
+        errno = ENOSPC;
+        return -1;
+    }
+    uint64_t avail = g_memvdevs[idx].size - uoff;
+    size_t n = (avail < (uint64_t)count) ? (size_t)avail : count;
+    memcpy(g_memvdevs[idx].base + uoff, buf, n);
+    return (ssize_t)n;
+}
+
+int genode_memvdev_getattr(int fd, uint64_t *size_out) {
+    int idx = GENODE_MEMVDEV_FD_BASE - fd;
+    if (idx < 0 || idx >= GENODE_MEMVDEV_MAX || !g_memvdevs[idx].in_use)
+        return -1;
+    *size_out = g_memvdevs[idx].size;
+    return 0;
+}
+
+int genode_memvdev_active(void) {
+    for (int i = 0; i < GENODE_MEMVDEV_MAX; i++) {
+        if (g_memvdevs[i].in_use)
+            return 1;
+    }
+    return 0;
+}
+
+void genode_prng_fill(uint8_t *ptr, size_t len) {
+    static uint64_t state = 0;
+    if (state == 0) {
+        uint32_t lo = 0, hi = 0;
+        __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+        state = (((uint64_t)hi << 32) | lo) ^ 0x9e3779b97f4a7c15ULL;
+        if (state == 0)
+            state = 0x5c019701deadbeefULL;
+    }
+    for (size_t i = 0; i < len; i++) {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        ptr[i] = (uint8_t)((state * 0x2545f4914f6cdd1dULL) >> 56);
+    }
+}

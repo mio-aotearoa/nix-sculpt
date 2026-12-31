@@ -22,6 +22,7 @@ GENODE_RUNTIME_LIBS = [
     "libarchive/*/libarchive.lib.so",
     "liblzma/*/liblzma.lib.so",
     "zlib/*/zlib.lib.so",
+    "vfs/*/vfs.lib.so",
     "mesa-minimal/*/mesa-minimal.lib.so",
 ]
 
@@ -32,15 +33,22 @@ def main():
     bin_path, depot = sys.argv[1], sys.argv[2]
 
     elf_info = subprocess.check_output(["readelf", "-l", "-d", bin_path], text=True)
-    if "Requesting program interpreter: ld.lib.so" not in elf_info:
-        sys.exit(f"ERROR: {bin_path} does not request Genode ld.lib.so!")
+    is_shared_lib = bin_path.endswith(".lib.so")
     if "libc.so.6" in elf_info:
         sys.exit(f"ERROR: Linux libc.so.6 leaked into {bin_path}!")
-    if "posix.lib.so" not in elf_info and "qt6_component.lib.so" not in elf_info:
-        sys.exit(
-            f"ERROR: {bin_path} links neither posix.lib.so nor qt6_component.lib.so "
-            "(missing Genode Libc::Component::construct entry point)!"
-        )
+    if is_shared_lib:
+        if "Library soname:" not in elf_info:
+            sys.exit(f"ERROR: shared library {bin_path} is missing DT_SONAME!")
+        if "Shared library: [ld.lib.so]" not in elf_info:
+            sys.exit(f"ERROR: shared library {bin_path} does not link Genode ld.lib.so!")
+    else:
+        if "Requesting program interpreter: ld.lib.so" not in elf_info:
+            sys.exit(f"ERROR: {bin_path} does not request Genode ld.lib.so!")
+        if "posix.lib.so" not in elf_info and "qt6_component.lib.so" not in elf_info:
+            sys.exit(
+                f"ERROR: {bin_path} links neither posix.lib.so nor qt6_component.lib.so "
+                "(missing Genode Libc::Component::construct entry point)!"
+            )
 
     defined = set()
     for pat in GENODE_RUNTIME_LIBS:

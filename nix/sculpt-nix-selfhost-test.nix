@@ -4,7 +4,7 @@
 #   - Genode base-hw microkernel + Sculpt POSIX subsystem (init, vfs, cached_fs_rom,
 #     vfs_pipe, vfs_jitterentropy, bash-minimal, coreutils-minimal, tclsh, hid)
 #   - Our cross-compiled upstream Nix 2.35.6 (`x86_64-genode`) at /bin/nix
-#   - Real upstream nixpkgs/lib, amjoseph/infuse.nix, nix/hid.nix, all 18 svcs/by-name/*,
+#   - Real upstream nixpkgs/lib, amjoseph/infuse.nix, nix/hid.nix, all 20 svcs/by-name/*,
 #     Genode's deploy.hsd schema, and scripts/sculpt-selfhost-closure.nix
 #
 # When booted in QEMU/KVM with `-serial stdio`, Sculpt OS executes `/bin/nix` natively
@@ -12,18 +12,13 @@
 # closure directly into `/nix/store` inside Sculpt OS.
 {
   pkgs,
-  genodeSrc,
-  genodeToolchain,
-  genodeContrib,
-  sculptDesktopDepot,
+  mkGenodeQemuTest,
   nixGenode,
   infuseSrc,
   nixpkgsSrc,
 }:
 
 let
-  hostTools = import ./host-tools.nix { inherit pkgs; };
-
   runTestScript = pkgs.writeText "run-sculpt-nix-test.sh" ''
     export PATH=/bin
     export HOME=/nix/home
@@ -174,157 +169,38 @@ let
 
     build_boot_image { nix-genode.tar sculpt-src.tar }
   '';
-
-  image = pkgs.stdenv.mkDerivation {
-    pname = "sculpt-nix-selfhost-test-image";
-    version = "26.10.1";
-    src = genodeSrc;
-
-    nativeBuildInputs = hostTools.sculptBuildInputs ++ [
-      genodeToolchain
-    ];
-
-    hardeningDisable = [ "all" ];
-    dontConfigure = true;
-    dontFixup = true;
-    LANG = "C.UTF-8";
-    LC_ALL = "C.UTF-8";
-
-    buildPhase = ''
-      runHook preBuild
-
-      export HOME="$TMPDIR/home"
-      mkdir -p "$HOME"
-
-      export WORK_GENODE="$TMPDIR/genode"
-      cp -r . "$WORK_GENODE"
-      chmod -R u+w "$WORK_GENODE"
-
-      cp -r "${sculptDesktopDepot}/recipe-hashes/repos/." "$WORK_GENODE/repos/"
-      rm -rf "$WORK_GENODE/contrib" "$WORK_GENODE/depot"
-      mkdir -p "$WORK_GENODE/contrib" "$WORK_GENODE/depot"
-      cp -a --reflink=auto "${genodeContrib}"/grub2-* "$WORK_GENODE/contrib/"
-      chmod -R u+w "$WORK_GENODE/contrib"
-      cp -a --reflink=auto "${sculptDesktopDepot}/depot/." "$WORK_GENODE/depot/"
-      chmod -R u+w "$WORK_GENODE/depot"
-
-      patchShebangs "$WORK_GENODE/tool"
-      cp "${genodeRunScript}" "$WORK_GENODE/repos/gems/run/sculpt_nix_selfhost.run"
-
-      export CROSS_DEV_PREFIX="${genodeToolchain}/bin/genode-x86-"
-      export DEPOT_DIR="$WORK_GENODE/depot"
-
-      make -f "$WORK_GENODE/tool/create_builddir" x86_64
-      printf 'CROSS_DEV_PREFIX = %s\n' "$CROSS_DEV_PREFIX" > "$WORK_GENODE/build/x86_64/etc/tools.conf"
-
-      printf '%s\n' \
-        "GENODE_DIR := $WORK_GENODE" \
-        'BASE_DIR   := $(GENODE_DIR)/repos/base' \
-        "CONTRIB_DIR := $WORK_GENODE/contrib" \
-        "MAKE += -j$NIX_BUILD_CORES" \
-        "SPECS += x86_64" \
-        'REPOSITORIES += $(GENODE_DIR)/repos/base-hw' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/base' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/os' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/gems' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/libports' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/ports' \
-        'REPOSITORIES += $(GENODE_DIR)/repos/pc' \
-        "RUN_OPT = --include boot_dir/hw --include image/disk" \
-        > "$WORK_GENODE/build/x86_64/etc/build.conf"
-
-      # Prepare nix-genode.tar (bin/nix + symlinks bin/sh, bin/nix-*)
-      mkdir -p "$TMPDIR/nix-tar/bin"
-      cp "${nixGenode}/bin/nix" "$TMPDIR/nix-tar/bin/nix"
-      chmod 0755 "$TMPDIR/nix-tar/bin/nix"
-      ln -s bash "$TMPDIR/nix-tar/bin/sh"
-      for cmd in nix-build nix-instantiate nix-store nix-env nix-hash; do
-        ln -s nix "$TMPDIR/nix-tar/bin/$cmd"
-      done
-
-      # Prepare sculpt-src.tar (real nixpkgs/lib, infuse.nix, hid.nix, svcs/by-name, deploy.hsd, test scripts)
-      mkdir -p "$TMPDIR/src-tar/src/nix-sculpt/nix"
-      cp -r "${nixpkgsSrc}/lib" "$TMPDIR/src-tar/src/nix-sculpt/nixpkgs-lib"
-      cp -r "${infuseSrc}" "$TMPDIR/src-tar/src/nix-sculpt/infuse"
-      cp "${./hid.nix}" "$TMPDIR/src-tar/src/nix-sculpt/nix/hid.nix"
-      cp -r "${../svcs}" "$TMPDIR/src-tar/src/nix-sculpt/svcs"
-      cp "$WORK_GENODE/repos/gems/src/app/depot_deploy/deploy.hsd" "$TMPDIR/src-tar/src/nix-sculpt/deploy.hsd"
-      cp "${../scripts/sculpt-selfhost-closure.nix}" "$TMPDIR/src-tar/src/nix-sculpt/build-closure.nix"
-      cp "${runTestScript}" "$TMPDIR/src-tar/src/nix-sculpt/run-test.sh"
-      chmod -R u+w "$TMPDIR/src-tar"
-      chmod 0755 "$TMPDIR/src-tar/src/nix-sculpt/run-test.sh"
-
-      mkdir -p "$WORK_GENODE/build/x86_64/bin"
-      tar -cf "$WORK_GENODE/build/x86_64/bin/nix-genode.tar" -C "$TMPDIR/nix-tar" .
-      tar -cf "$WORK_GENODE/build/x86_64/bin/sculpt-src.tar" -C "$TMPDIR/src-tar" .
-
-      make -C "$WORK_GENODE/build/x86_64" \
-        run/sculpt_nix_selfhost \
-        KERNEL=hw \
-        BOARD=pc \
-        DEPOT_USER=genodelabs \
-        CROSS_DEV_PREFIX="$CROSS_DEV_PREFIX"
-
-      runHook postBuild
-    '';
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p "$out"
-      cp "$WORK_GENODE/build/x86_64/var/run/sculpt_nix_selfhost.img" "$out/sculpt-nix-selfhost.img"
-      runHook postInstall
-    '';
-  };
-  runner = pkgs.writeShellApplication {
-    name = "sculpt-nix-selfhost-test";
-    runtimeInputs = with pkgs; [
-      coreutils
-      gnugrep
-      qemu
-    ];
-    text = ''
-      set -euo pipefail
-      TMP_DIR="$(mktemp -d)"
-      trap 'rm -rf "$TMP_DIR"' EXIT
-      cp "${image}/sculpt-nix-selfhost.img" "$TMP_DIR/disk.img"
-      chmod u+w "$TMP_DIR/disk.img"
-
-      KVM_ARGS=()
-      if [ -w /dev/kvm ]; then
-        KVM_ARGS=(-enable-kvm -cpu Skylake-Client)
-      else
-        KVM_ARGS=(-cpu Skylake-Client)
-      fi
-
-      echo "Booting Sculpt OS (base-hw) + native Nix 2.35 self-hosting closure build in QEMU..."
-      qemu-system-x86_64 \
-        -machine q35 \
-        "''${KVM_ARGS[@]}" \
-        -m 3584 \
-        -smp 2 \
-        -drive format=raw,file="$TMP_DIR/disk.img" \
-        -display none \
-        -serial "file:$TMP_DIR/serial.log" \
-        -no-reboot 2>/dev/null &
-      QPID=$!
-
-      for _ in $(seq 1 120); do
-        if [ -f "$TMP_DIR/serial.log" ] && grep -qE 'SCULPT_NIX_SELFHOST_TEST_PASSED|child "init" exited' "$TMP_DIR/serial.log"; then
-          sleep 1
-          break
-        fi
-        sleep 1
-      done
-
-      kill "$QPID" 2>/dev/null || true
-      wait "$QPID" 2>/dev/null || true
-
-      cat "$TMP_DIR/serial.log"
-      grep -q 'SCULPT_NIX_SELFHOST_TEST_PASSED' "$TMP_DIR/serial.log"
-      grep -q 'child "init" exited with exit value 0' "$TMP_DIR/serial.log"
-    '';
-  };
 in
-{
-  inherit image runner;
+mkGenodeQemuTest {
+  name = "sculpt-nix-selfhost-test";
+  runName = "sculpt_nix_selfhost";
+  runScript = genodeRunScript;
+  passMarker = "SCULPT_NIX_SELFHOST_TEST_PASSED";
+  banner = "Booting Sculpt OS (base-hw) + native Nix 2.35 self-hosting closure build in QEMU...";
+  ramMB = 3584;
+  timeoutSeconds = 120;
+  prepareBinPhase = ''
+    # Prepare nix-genode.tar (bin/nix + symlinks bin/sh, bin/nix-*)
+    mkdir -p "$TMPDIR/nix-tar/bin"
+    cp "${nixGenode}/bin/nix" "$TMPDIR/nix-tar/bin/nix"
+    chmod 0755 "$TMPDIR/nix-tar/bin/nix"
+    ln -s bash "$TMPDIR/nix-tar/bin/sh"
+    for cmd in nix-build nix-instantiate nix-store nix-env nix-hash; do
+      ln -s nix "$TMPDIR/nix-tar/bin/$cmd"
+    done
+
+    # Prepare sculpt-src.tar (real nixpkgs/lib, infuse.nix, hid.nix, svcs/by-name, deploy.hsd, test scripts)
+    mkdir -p "$TMPDIR/src-tar/src/nix-sculpt/nix"
+    cp -r "${nixpkgsSrc}/lib" "$TMPDIR/src-tar/src/nix-sculpt/nixpkgs-lib"
+    cp -r "${infuseSrc}" "$TMPDIR/src-tar/src/nix-sculpt/infuse"
+    cp "${./hid.nix}" "$TMPDIR/src-tar/src/nix-sculpt/nix/hid.nix"
+    cp -r "${../svcs}" "$TMPDIR/src-tar/src/nix-sculpt/svcs"
+    cp "$WORK_GENODE/repos/gems/src/app/depot_deploy/deploy.hsd" "$TMPDIR/src-tar/src/nix-sculpt/deploy.hsd"
+    cp "${../scripts/sculpt-selfhost-closure.nix}" "$TMPDIR/src-tar/src/nix-sculpt/build-closure.nix"
+    cp "${runTestScript}" "$TMPDIR/src-tar/src/nix-sculpt/run-test.sh"
+    chmod -R u+w "$TMPDIR/src-tar"
+    chmod 0755 "$TMPDIR/src-tar/src/nix-sculpt/run-test.sh"
+
+    tar -cf "$WORK_GENODE/build/x86_64/bin/nix-genode.tar" -C "$TMPDIR/nix-tar" .
+    tar -cf "$WORK_GENODE/build/x86_64/bin/sculpt-src.tar" -C "$TMPDIR/src-tar" .
+  '';
 }

@@ -1,0 +1,438 @@
+--- a/src/libexpr/meson.build
++++ b/src/libexpr/meson.build
+@@ -80,7 +80,7 @@
+ toml11 = dependency(
+   'toml11',
+   version : '>=3.7.0',
+-  method : 'cmake',
++  method : 'pkg-config',
+   include_type : 'system',
+ )
+ 
+--- a/src/libstore/include/nix/store/build/derivation-builder.hh
++++ b/src/libstore/include/nix/store/build/derivation-builder.hh
+@@ -167,6 +167,9 @@
+      * standard output/error.
+      */
+     AutoCloseFD builderOut;
++#ifdef __GENODE__
++    AutoCloseFD genodeBuilderWriteSide;
++#endif
+ 
+     /**
+      * Set up build environment / sandbox, acquiring resources (e.g.
+--- a/src/libstore/include/nix/store/globals.hh
++++ b/src/libstore/include/nix/store/globals.hh
+@@ -37,7 +37,11 @@
+ 
+     Setting<bool> compressLog{
+         this,
++#ifdef __GENODE__
++        false,
++#else
+         true,
++#endif
+         "compress-build-log",
+         R"(
+           If set to `true` (the default), build logs written to
+@@ -193,7 +197,11 @@
+           The default value is [`auto`](@docroot@/store/types/index.md#auto).
+         )"};
+ 
++    #ifdef __GENODE__
++    Setting<bool> useSQLiteWAL{this, false, "use-sqlite-wal", "Whether SQLite should use WAL mode."};
++#else
+     Setting<bool> useSQLiteWAL{this, !isWSL1(), "use-sqlite-wal", "Whether SQLite should use WAL mode."};
++#endif
+ 
+     Setting<bool> keepFailed{this, false, "keep-failed", "Whether to keep temporary directories of failed builds."};
+ 
+--- a/src/libstore/include/nix/store/local-settings.hh
++++ b/src/libstore/include/nix/store/local-settings.hh
+@@ -360,7 +360,7 @@
+ 
+     Setting<SandboxMode> sandboxMode{
+         this,
+-#if defined(__linux__) || defined(__FreeBSD__)
++#if defined(__linux__) || (defined(__FreeBSD__) && !defined(__GENODE__))
+         smEnabled
+ #else
+         smDisabled
+@@ -456,7 +456,7 @@
+         )"};
+ #endif
+ 
+-#if defined(__linux__) || defined(__FreeBSD__)
++#if defined(__linux__) || (defined(__FreeBSD__) && !defined(__GENODE__))
+     Setting<AbsolutePath> sandboxBuildDir{
+         this,
+         "/build",
+--- a/src/libstore/meson.build
++++ b/src/libstore/meson.build
+@@ -126,7 +126,7 @@
+ # This is quite new, but curl has a bunch of known issues with write pausing and decompression.
+ # Please use libcurl >= 8.17. See https://github.com/curl/curl/issues/19334, https://github.com/curl/curl/issues/16280, https://github.com/curl/curl/issues/16955 if in doubt.
+ # Patch out this check at your own risk.
+-curl = dependency('libcurl', 'curl', version : '>= 8.17.0')
++curl = dependency('libcurl', 'curl', version : '>= 8.7.0')
+ 
+ deps_private += curl
+ 
+--- a/src/libstore/unix/build/derivation-builder.cc
++++ b/src/libstore/unix/build/derivation-builder.cc
+@@ -57,7 +57,7 @@
+ #  include "chroot-linux-derivation-builder.hh"
+ #endif
+ 
+-#ifdef __FreeBSD__
++#if defined(__FreeBSD__) && !defined(__GENODE__)
+ #  include "chroot-freebsd-derivation-builder.hh"
+ #endif
+ 
+@@ -481,6 +481,18 @@
+     /* Create the log file. */
+     miscMethods->openLogFile();
+ 
++#ifdef __GENODE__
++    {
++        int fds[2];
++        if (pipe(fds) == -1)
++            throw SysError("creating builder output pipe");
++        builderOut = fds[0];
++        genodeBuilderWriteSide = fds[1];
++    }
++    buildResult.startTime = time(nullptr);
++    startChild();
++    genodeBuilderWriteSide.close();
++#else
+     /* Create a pseudoterminal to get the output of the builder. */
+     builderOut = posix_openpt(O_RDWR | O_NOCTTY);
+     if (!builderOut)
+@@ -507,8 +519,11 @@
+ 
+     /* Start a child process to build the derivation. */
+     startChild();
++#endif
+ 
++#ifndef __GENODE__
+     pid.setSeparatePG(true);
++#endif
+ 
+     processSandboxSetupMessages();
+ 
+@@ -598,6 +613,13 @@
+ 
+ void DerivationBuilderImpl::openSlave()
+ {
++#ifdef __GENODE__
++    builderOut.close();
++    if (dup2(genodeBuilderWriteSide.get(), STDERR_FILENO) == -1)
++        throw SysError("cannot pipe standard error into builder pipe");
++    genodeBuilderWriteSide.close();
++    return;
++#endif
+     std::string slaveName = getPtsName(builderOut.get());
+ 
+     AutoCloseFD builderOut = open(slaveName.c_str(), O_RDWR | O_NOCTTY | O_CLOEXEC);
+@@ -646,6 +668,60 @@
+ 
+ void DerivationBuilderImpl::startChild()
+ {
++#ifdef __GENODE__
++    /* Genode's fork() does not clone ld.lib.so's internal __emutls table, so perform
++       all C++ / thread_local preparation in the parent and only run async-signal-safe
++       POSIX syscalls between fork() and execve() in the child. */
++    std::vector<std::string> argStorage;
++    argStorage.push_back(std::string(baseNameOf(drv.builder)));
++    for (auto & i : drv.args)
++        argStorage.push_back(rewriteStrings(i, inputRewrites));
++    std::vector<char *> argvPtrs;
++    argvPtrs.reserve(argStorage.size() + 1);
++    for (auto & s : argStorage)
++        argvPtrs.push_back(s.data());
++    argvPtrs.push_back(nullptr);
++
++    std::vector<std::string> envStorage;
++    envStorage.reserve(env.size());
++    for (auto & i : env)
++        envStorage.push_back(rewriteStrings(i.first + "=" + i.second, inputRewrites));
++    std::vector<char *> envpPtrs;
++    envpPtrs.reserve(envStorage.size() + 1);
++    for (auto & s : envStorage)
++        envpPtrs.push_back(s.data());
++    envpPtrs.push_back(nullptr);
++
++    std::string builderPath = drv.builder;
++    std::string workDir = tmpDirInSandbox().string();
++    int readFd = builderOut.get();
++    int writeFd = genodeBuilderWriteSide.get();
++
++    pid_t childPid = ::fork();
++    if (childPid == -1)
++        throw SysError("forking derivation builder");
++    if (childPid == 0) {
++        ::close(readFd);
++        ::dup2(writeFd, STDERR_FILENO);
++        ::dup2(STDERR_FILENO, STDOUT_FILENO);
++        if (writeFd > 2)
++            ::close(writeFd);
++        int devNull = ::open("/dev/null", O_RDWR);
++        if (devNull >= 0) {
++            ::dup2(devNull, STDIN_FILENO);
++            if (devNull > 2)
++                ::close(devNull);
++        }
++        if (::chdir(workDir.c_str()) != 0)
++            ::_exit(126);
++        static const char ready[] = "\2\n";
++        (void) ::write(STDERR_FILENO, ready, sizeof(ready) - 1);
++        ::execve(builderPath.c_str(), argvPtrs.data(), envpPtrs.data());
++        ::_exit(127);
++    }
++    pid = childPid;
++    return;
++#else
+     RunChildArgs args{
+ #if NIX_WITH_AWS_AUTH
+         .awsCredentials = preResolveAwsCredentials(),
+@@ -656,6 +732,7 @@
+         openSlave();
+         runChild(std::move(args));
+     });
++#endif
+ }
+ 
+ void DerivationBuilderImpl::processSandboxSetupMessages()
+@@ -1780,7 +1857,7 @@
+     const bool isRelocatedStore = store.storeDir != store.config->realStoreDir.get();
+ 
+     if (isRelocatedStore) {
+-#if defined(__linux__) || defined(__FreeBSD__)
++#if defined(__linux__) || (defined(__FreeBSD__) && !defined(__GENODE__))
+         useSandbox = true;
+ #else
+         throw Error("building using a diverted store is not supported on this platform");
+@@ -1817,7 +1894,7 @@
+         return DerivationBuilderUnique(new ChrootLinuxDerivationBuilder(store, miscMethods, std::move(params)));
+ 
+     return DerivationBuilderUnique(new LinuxDerivationBuilder(store, miscMethods, std::move(params)));
+-#elif defined(__FreeBSD__)
++#elif defined(__FreeBSD__) && !defined(__GENODE__)
+     if (useSandbox)
+         return DerivationBuilderUnique(new ChrootFreeBSDDerivationBuilder(store, miscMethods, std::move(params)));
+ 
+--- a/src/libutil/bump-memory-resource.cc
++++ b/src/libutil/bump-memory-resource.cc
+@@ -44,6 +44,9 @@
+ 
+ static bool canOvercommit(std::size_t reserveSize)
+ {
++#ifdef __GENODE__
++    return false;
++#endif
+     /* Don't bother with 32 bit address space. */
+     if constexpr (sizeof(void *) < 8)
+         return false;
+--- a/src/libutil/serialise.cc
++++ b/src/libutil/serialise.cc
+@@ -376,6 +376,74 @@
+    which requires much more stack space. */
+ static constexpr size_t defaultCoroutineStackSize = 512 * 1024;
+ 
++#ifdef __GENODE__
++std::unique_ptr<FinishSink> sourceToSink(fun<void(Source &)> reader)
++{
++    struct GenodeSourceToSink : FinishSink
++    {
++        fun<void(Source &)> reader;
++        std::string buf;
++
++        GenodeSourceToSink(fun<void(Source &)> reader)
++            : reader(reader)
++        {
++        }
++
++        void operator()(std::string_view in) override
++        {
++            buf.append(in);
++        }
++
++        void finish() override
++        {
++            StringSource source(buf);
++            reader(source);
++        }
++    };
++
++    return std::make_unique<GenodeSourceToSink>(reader);
++}
++
++std::unique_ptr<Source> sinkToSource(fun<void(Sink &)> writer, fun<void()> eof)
++{
++    struct GenodeSinkToSource : Source
++    {
++        fun<void(Sink &)> writer;
++        fun<void()> eof;
++        bool filled = false;
++        std::string buf;
++        size_t pos = 0;
++
++        GenodeSinkToSource(fun<void(Sink &)> writer, fun<void()> eof)
++            : writer(writer)
++            , eof(eof)
++        {
++        }
++
++        size_t read(char * data, size_t len) override
++        {
++            if (!filled) {
++                filled = true;
++                StringSink sink;
++                writer(sink);
++                buf = std::move(sink.s);
++            }
++
++            if (pos >= buf.size()) {
++                eof();
++                unreachable();
++            }
++
++            size_t n = std::min(len, buf.size() - pos);
++            std::memcpy(data, buf.data() + pos, n);
++            pos += n;
++            return n;
++        }
++    };
++
++    return std::make_unique<GenodeSinkToSource>(writer, eof);
++}
++#else
+ std::unique_ptr<FinishSink> sourceToSink(fun<void(Source &)> reader)
+ {
+     struct SourceToSink : FinishSink
+@@ -518,6 +586,7 @@
+ 
+     return std::make_unique<SinkToSource>(writer, eof);
+ }
++#endif
+ 
+ void writePadding(size_t len, Sink & sink)
+ {
+--- a/src/libutil/tarfile.cc
++++ b/src/libutil/tarfile.cc
+@@ -86,7 +86,11 @@
+     case CompressionAlgo::xz:
+         return ARCHIVE_FILTER_XZ;
+     case CompressionAlgo::zstd:
++#ifdef ARCHIVE_FILTER_ZSTD
+         return ARCHIVE_FILTER_ZSTD;
++#else
++        return ARCHIVE_FILTER_NONE;
++#endif
+     /* Brotli is handled separately and it shouldn't end up in this code. */
+     case CompressionAlgo::brotli:
+     default:
+@@ -99,6 +103,10 @@
+     , source{&source}
+     , buffer(defaultBufferSize)
+ {
++#ifdef __GENODE__
++    (void) compressionMethod;
++    archive_read_support_filter_all(archive);
++#else
+     if (!compressionMethod) {
+         /* Can't fail and always returns ARCHIVE_OK. Doesn't warn if some filters
+            would require calling an external program. */
+@@ -111,6 +119,7 @@
+             "enabling libarchive decompression filter (%s)",
+             /*warningsAreFatal=*/false);
+     }
++#endif
+ 
+     if (!raw)
+         enableSupportedFormats(archive);
+--- a/src/libutil/terminal.cc
++++ b/src/libutil/terminal.cc
+@@ -193,7 +193,7 @@
+ #ifndef _WIN32
+ std::string getPtsName(int fd)
+ {
+-#  ifdef __APPLE__
++#  if defined(__APPLE__) || defined(__GENODE__)
+     static std::mutex ptsnameMutex;
+     // macOS doesn't have ptsname_r, use mutex-protected ptsname
+     std::lock_guard<std::mutex> lock(ptsnameMutex);
+--- a/src/libutil/unix/file-descriptor.cc
++++ b/src/libutil/unix/file-descriptor.cc
+@@ -85,7 +85,7 @@
+ 
+ //////////////////////////////////////////////////////////////////////
+ 
+-#if defined(__linux__) || defined(__FreeBSD__)
++#if defined(__linux__) || (defined(__FreeBSD__) && !defined(__GENODE__))
+ static int unix_close_range(unsigned int first, unsigned int last, int flags)
+ {
+ #  if !HAVE_CLOSE_RANGE
+@@ -101,7 +101,7 @@
+     constexpr int MAX_KEPT_FD = 2;
+     static_assert(std::max({STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) == MAX_KEPT_FD);
+ 
+-#if defined(__linux__) || defined(__FreeBSD__)
++#if defined(__linux__) || (defined(__FreeBSD__) && !defined(__GENODE__))
+     // first try to close_range everything we don't care about. if this
+     // returns an error with these parameters we're running on a kernel
+     // that does not implement close_range (i.e. pre 5.9) and fall back
+--- a/src/libutil/unix/file-system-at.cc
++++ b/src/libutil/unix/file-system-at.cc
+@@ -170,7 +170,7 @@
+             /* Directories are open only for path resolution purposes, so
+                don't require read permission on them where possible. */
+             unix::traversableDirAccessMode | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+-#ifdef __FreeBSD__
++#if defined(__FreeBSD__) && !defined(__GENODE__)
+                 | O_RESOLVE_BENEATH /* Further guard against any possible SNAFUs. */
+ #endif
+         );
+--- a/src/libutil/unix/processes.cc
++++ b/src/libutil/unix/processes.cc
+@@ -75,6 +75,9 @@
+ int Pid::kill(bool allowInterrupts)
+ {
+     assert(pid != -1);
++#ifdef __GENODE__
++    return wait(allowInterrupts);
++#endif
+ 
+     debug("killing process %1%", pid);
+ 
+--- a/src/libutil/unix/signals.cc
++++ b/src/libutil/unix/signals.cc
+@@ -114,6 +114,9 @@
+ 
+ void unix::startSignalHandlerThread()
+ {
++#ifdef __GENODE__
++    return;
++#endif
+     updateWindowSize();
+ 
+     saveSignalMask();
+--- a/src/nix/crash-handler.cc
++++ b/src/nix/crash-handler.cc
+@@ -1,3 +1,6 @@
++#ifdef __GENODE__
++#define BOOST_STACKTRACE_USE_NOOP 1
++#endif
+ #include "crash-handler.hh"
+ 
+ #include "nix/util/fmt.hh"
+--- a/src/nix/meson.build
++++ b/src/nix/meson.build
+@@ -75,6 +75,7 @@
+ subdir('nix-meson-build-support/generate-header')
+ 
+ nix_sources = [ config_priv_h ] + files(
++  'genode-posix-compat.cc',
+   'add-to-store.cc',
+   'app.cc',
+   'build-trace.cc',

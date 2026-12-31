@@ -1,0 +1,111 @@
+--- a/tdutils/td/utils/port/config.h
++++ b/tdutils/td/utils/port/config.h
+@@ -19,6 +19,9 @@
+ #if TD_LINUX || TD_ANDROID || TD_TIZEN
+   #define TD_POLL_EPOLL 1
+   #define TD_EVENTFD_LINUX 1
++#elif defined(__GENODE__)
++  #define TD_POLL_POLL 1
++  #define TD_EVENTFD_BSD 1
+ #elif TD_FREEBSD || TD_OPENBSD || TD_NETBSD
+   #define TD_POLL_KQUEUE 1
+   #define TD_EVENTFD_BSD 1
+--- a/tdutils/td/utils/port/detail/EventFdBsd.cpp
++++ b/tdutils/td/utils/port/detail/EventFdBsd.cpp
+@@ -23,10 +23,71 @@
+ #include <poll.h>
+ #include <sys/socket.h>
+ #include <sys/types.h>
++#include <unistd.h>
+ 
+ namespace td {
+ namespace detail {
+ 
++#ifdef __GENODE__
++void EventFdBsd::init() {
++  int fds[2];
++  int err = ::pipe(fds);
++  auto pipe_errno = errno;
++  LOG_IF(FATAL, err == -1) << Status::PosixError(pipe_errno, "pipe failed");
++
++  auto fd_read = NativeFd(fds[0]);
++  auto fd_write = NativeFd(fds[1]);
++  fd_read.set_is_blocking_unsafe(false).ensure();
++  fd_write.set_is_blocking_unsafe(false).ensure();
++
++  out_.set_native_fd(std::move(fd_read));
++  in_ = std::move(fd_write);
++}
++
++bool EventFdBsd::empty() {
++  return !in_;
++}
++
++void EventFdBsd::close() {
++  in_.close();
++  out_.move_as_native_fd().close();
++}
++
++Status EventFdBsd::get_pending_error() {
++  return Status::OK();
++}
++
++PollableFdInfo &EventFdBsd::get_poll_info() {
++  return out_;
++}
++
++void EventFdBsd::release() {
++  int value = 1;
++  ssize_t res = ::write(in_.fd(), &value, sizeof(value));
++  if (res < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
++    LOG(FATAL) << "EventFdBsd pipe write failed: " << Status::PosixError(errno, "write");
++  }
++}
++
++void EventFdBsd::acquire() {
++  out_.sync_with_poll();
++  out_.clear_flags(PollFlags::Read());
++  uint8 value[256];
++  while (::read(out_.native_fd().fd(), value, sizeof(value)) > 0) {
++  }
++}
++
++void EventFdBsd::wait(int timeout_ms) {
++  detail::skip_eintr_timeout(
++      [this](int timeout_ms) {
++        pollfd fd;
++        fd.fd = get_poll_info().native_fd().fd();
++        fd.events = POLLIN;
++        return poll(&fd, 1, timeout_ms);
++      },
++      timeout_ms);
++}
++#else
+ // TODO: it is extremely non optimal on Darwin. kqueue events should be used instead
+ void EventFdBsd::init() {
+   int fds[2];
+@@ -104,6 +165,8 @@
+       timeout_ms);
+ }
+ 
++#endif
++
+ }  // namespace detail
+ }  // namespace td
+ 
+--- a/tdutils/td/utils/port/detail/EventFdBsd.h
++++ b/tdutils/td/utils/port/detail/EventFdBsd.h
+@@ -20,8 +20,13 @@
+ namespace detail {
+ 
+ class EventFdBsd final : public EventFdBase {
++#ifdef __GENODE__
++  NativeFd in_;
++  PollableFdInfo out_;
++#else
+   SocketFd in_;
+   SocketFd out_;
++#endif
+ 
+  public:
+   EventFdBsd() = default;

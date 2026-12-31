@@ -21,12 +21,14 @@
 #include <sys/dmu_tx.h>
 #include <sys/dsl_dataset.h>
 #include <sys/dsl_dir.h>
+#include <sys/dsl_prop.h>
 #include <sys/spa.h>
 #include <sys/spa_impl.h>
 #include <sys/txg.h>
 #include <sys/vdev_impl.h>
 #include <sys/zap.h>
 #include <sys/zfs_context.h>
+#include <sys/zio.h>
 
 /* Root directory ZAP object stored at fixed DMU object ID 1 in our Sculpt ZFS dataset */
 #define SCULPT_ZFS_ROOT_DIR_OBJ 1ULL
@@ -207,7 +209,7 @@ static int zfs_write_file(const char *dsname, const char *filename, const char *
     }
 
     if (!exists) {
-        file_obj = dmu_object_alloc(os, DMU_OT_PLAIN_FILE_CONTENTS, 0, DMU_OT_NONE, 0, tx);
+        file_obj = dmu_object_alloc(os, DMU_OT_PLAIN_FILE_CONTENTS, 131072, DMU_OT_NONE, 0, tx);
         err = zap_add(os, root_obj, filename, sizeof(uint64_t), 1, &file_obj, tx);
         if (err != 0) {
             fprintf(stderr, "zfs_sculpt: zap_add('%s') failed: %s (%d)\n", filename, strerror(err), err);
@@ -313,13 +315,34 @@ static int print_pool_status(const char *pool) {
     return 0;
 }
 
+static int zfs_file_physical_bytes(const char *dsname, const char *filename, uint64_t *phys_out) {
+    objset_t *os = NULL;
+    int err = dmu_objset_own(dsname, DMU_OST_OTHER, B_TRUE, B_FALSE, FTAG, &os);
+    if (err != 0)
+        return err;
+    uint64_t file_obj = 0;
+    err = zap_lookup(os, SCULPT_ZFS_ROOT_DIR_OBJ, filename, sizeof(uint64_t), 1, &file_obj);
+    if (err == 0) {
+        dmu_object_info_t doi;
+        err = dmu_object_info(os, file_obj, &doi);
+        if (err == 0)
+            *phys_out = doi.doi_physical_blocks_512 * 512ULL;
+    }
+    dmu_objset_disown(os, B_FALSE, FTAG);
+    return err;
+}
+
 static int run_self_test(const char *vdev_path) {
-    printf("=== [1/6] Creating real OpenZFS %s pool 'tank' on %s ===\n", ZFS_META_VERSION, vdev_path);
+    printf("=== [1/8] Creating real OpenZFS %s pool 'tank' on %s ===\n", ZFS_META_VERSION, vdev_path);
     if (ensure_vdev_file(vdev_path, 64) != 0)
         return 1;
 
     nvlist_t *nvroot = make_file_vdev_nvroot(vdev_path);
-    int err = spa_create("tank", nvroot, NULL, NULL, NULL);
+    nvlist_t *props = fnvlist_alloc();
+    fnvlist_add_uint64(props, "feature@lz4_compress", 0);
+    fnvlist_add_uint64(props, "feature@zstd_compress", 0);
+    int err = spa_create("tank", nvroot, props, NULL, NULL);
+    fnvlist_free(props);
     fnvlist_free(nvroot);
     if (err != 0) {
         fprintf(stderr, "FAIL: spa_create('tank') -> %s (%d)\n", strerror(err), err);
@@ -327,58 +350,135 @@ static int run_self_test(const char *vdev_path) {
     }
     print_pool_status("tank");
 
-    printf("=== [2/6] Creating ZFS dataset 'tank/sculpt' ===\n");
+    printf("=== [2/8] Creating ZFS dataset 'tank/sculpt' with ZSTD compression ===\n");
     err = dmu_objset_create("tank/sculpt", DMU_OST_OTHER, 0, NULL, NULL, NULL);
     if (err != 0) {
         fprintf(stderr, "FAIL: dmu_objset_create('tank/sculpt') -> %s (%d)\n", strerror(err), err);
         return 1;
     }
+    err = dsl_prop_set_int("tank/sculpt", "compression", ZPROP_SRC_LOCAL, ZIO_COMPRESS_ZSTD);
+    if (err != 0) {
+        fprintf(stderr, "FAIL: dsl_prop_set_int(compression=zstd) -> %s (%d)\n", strerror(err), err);
+        return 1;
+    }
 
-    printf("=== [3/6] Writing files to ZFS dataset (Fletcher4 + CoW TXG) ===\n");
+    printf("=== [3/8] Writing files + 64 KiB ZSTD-compressed payload (Fletcher4 + CoW TXG) ===\n");
     const char *v1 = "Sculpt OS 26.10.1 running native OpenZFS 2.4.5 (version 1)\n";
     const char *cfg = "deploy | info: stored natively on OpenZFS\n-\n";
     if ((err = zfs_write_file("tank/sculpt", "hello.txt", v1, strlen(v1))) != 0) return 1;
     if ((err = zfs_write_file("tank/sculpt", "deploy.hid", cfg, strlen(cfg))) != 0) return 1;
-    printf("Directory listing of tank/sculpt:\n");
-    zfs_list_dir("tank/sculpt");
 
-    printf("=== [4/6] Taking Copy-on-Write ZFS snapshot 'tank/sculpt@snap1' ===\n");
-    err = dmu_objset_snapshot_one("tank/sculpt", "snap1");
-    if (err != 0) {
-        fprintf(stderr, "FAIL: dmu_objset_snapshot_one -> %s (%d)\n", strerror(err), err);
+    /* Write a 64 KiB repetitive payload to verify real OpenZFS libzstd compression */
+    const size_t big_sz = 65536;
+    char *big_payload = (char *)malloc(big_sz);
+    if (!big_payload) return 1;
+    for (size_t i = 0; i < big_sz; i++)
+        big_payload[i] = "SCULPT-OPENZFS-ZSTD-COMPRESSIBLE-PATTERN\n"[i % 41];
+    err = zfs_write_file("tank/sculpt", "compressible.bin", big_payload, big_sz);
+    if (err != 0) { free(big_payload); return 1; }
+
+    uint64_t phys_bytes = 0;
+    if ((err = zfs_file_physical_bytes("tank/sculpt", "compressible.bin", &phys_bytes)) != 0) {
+        free(big_payload);
+        return 1;
+    }
+    printf("ZSTD compression check: logical=%zu bytes -> physical=%llu bytes\n",
+           big_sz, (unsigned long long)phys_bytes);
+    if (phys_bytes == 0 || phys_bytes >= big_sz) {
+        fprintf(stderr, "FAIL: expected ZSTD physical size < %zu, got %llu\n",
+                big_sz, (unsigned long long)phys_bytes);
+        free(big_payload);
         return 1;
     }
 
-    printf("=== [5/6] Overwriting live 'hello.txt' after snapshot & exporting pool ===\n");
+    printf("Directory listing of tank/sculpt:\n");
+    zfs_list_dir("tank/sculpt");
+
+    printf("=== [4/8] Taking Copy-on-Write ZFS snapshot 'tank/sculpt@snap1' ===\n");
+    err = dmu_objset_snapshot_one("tank/sculpt", "snap1");
+    if (err != 0) {
+        fprintf(stderr, "FAIL: dmu_objset_snapshot_one -> %s (%d)\n", strerror(err), err);
+        free(big_payload);
+        return 1;
+    }
+
+    printf("=== [5/8] Creating CoW clone 'tank/sculpt_clone' from 'tank/sculpt@snap1' ===\n");
+    err = dsl_dataset_clone("tank/sculpt_clone", "tank/sculpt@snap1");
+    if (err != 0) {
+        fprintf(stderr, "FAIL: dsl_dataset_clone -> %s (%d)\n", strerror(err), err);
+        free(big_payload);
+        return 1;
+    }
+    const char *clone_msg = "divergent write inside CoW clone\n";
+    if ((err = zfs_write_file("tank/sculpt_clone", "clone.txt", clone_msg, strlen(clone_msg))) != 0) {
+        free(big_payload);
+        return 1;
+    }
+
+    printf("=== [6/8] Overwriting live 'hello.txt' after snapshot & exporting pool ===\n");
     const char *v2 = "Sculpt OS 26.10.1 live mutated data (version 2 after snapshot)\n";
-    if ((err = zfs_write_file("tank/sculpt", "hello.txt", v2, strlen(v2))) != 0) return 1;
+    if ((err = zfs_write_file("tank/sculpt", "hello.txt", v2, strlen(v2))) != 0) {
+        free(big_payload);
+        return 1;
+    }
 
     err = spa_export("tank", NULL, B_TRUE, B_FALSE);
     if (err != 0) {
         fprintf(stderr, "FAIL: spa_export('tank') -> %s (%d)\n", strerror(err), err);
+        free(big_payload);
         return 1;
     }
 
-    printf("=== [6/6] Re-importing pool from disk & verifying CoW snapshot immutability ===\n");
-    if ((err = import_pool_from_file("tank", vdev_path)) != 0) return 1;
+    printf("=== [7/8] Re-importing pool from disk & verifying ZSTD + snapshot + clone ===\n");
+    if ((err = import_pool_from_file("tank", vdev_path)) != 0) { free(big_payload); return 1; }
     print_pool_status("tank");
 
-    char *live_buf = NULL, *snap_buf = NULL;
-    size_t live_len = 0, snap_len = 0;
+    char *live_buf = NULL, *snap_buf = NULL, *clone_buf = NULL, *big_read = NULL;
+    size_t live_len = 0, snap_len = 0, clone_len = 0, big_read_len = 0;
     if ((err = zfs_read_file("tank/sculpt", "hello.txt", &live_buf, &live_len)) != 0) return 1;
     if ((err = zfs_read_file("tank/sculpt@snap1", "hello.txt", &snap_buf, &snap_len)) != 0) return 1;
+    if ((err = zfs_read_file("tank/sculpt_clone", "hello.txt", &clone_buf, &clone_len)) != 0) return 1;
+    if ((err = zfs_read_file("tank/sculpt", "compressible.bin", &big_read, &big_read_len)) != 0) return 1;
 
-    printf("LIVE tank/sculpt/hello.txt:       %s", live_buf);
-    printf("SNAP tank/sculpt@snap1/hello.txt: %s", snap_buf);
+    printf("LIVE  tank/sculpt/hello.txt:       %s", live_buf);
+    printf("SNAP  tank/sculpt@snap1/hello.txt: %s", snap_buf);
+    printf("CLONE tank/sculpt_clone/hello.txt: %s", clone_buf);
 
-    int ok = (strcmp(live_buf, v2) == 0 && strcmp(snap_buf, v1) == 0);
+    int ok = (strcmp(live_buf, v2) == 0 &&
+              strcmp(snap_buf, v1) == 0 &&
+              strcmp(clone_buf, v1) == 0 &&
+              big_read_len == big_sz &&
+              memcmp(big_read, big_payload, big_sz) == 0);
     free(live_buf);
     free(snap_buf);
+    free(clone_buf);
+    free(big_read);
+    free(big_payload);
+
+    if (!ok) {
+        fprintf(stderr, "FAIL: ZSTD / snapshot / clone verification mismatch!\n");
+        return 1;
+    }
+
+    printf("=== [8/8] Rolling back 'tank/sculpt' to '@snap1' & verifying atomic revert ===\n");
+    nvlist_t *rb_res = fnvlist_alloc();
+    err = dsl_dataset_rollback("tank/sculpt", "tank/sculpt@snap1", NULL, rb_res);
+    fnvlist_free(rb_res);
+    if (err != 0) {
+        fprintf(stderr, "FAIL: dsl_dataset_rollback -> %s (%d)\n", strerror(err), err);
+        return 1;
+    }
+    char *rb_buf = NULL;
+    size_t rb_len = 0;
+    if ((err = zfs_read_file("tank/sculpt", "hello.txt", &rb_buf, &rb_len)) != 0) return 1;
+    printf("AFTER ROLLBACK tank/sculpt/hello.txt: %s", rb_buf);
+    int rb_ok = (strcmp(rb_buf, v1) == 0);
+    free(rb_buf);
 
     (void)spa_export("tank", NULL, B_TRUE, B_FALSE);
 
-    if (!ok) {
-        fprintf(stderr, "FAIL: snapshot/live data mismatch!\n");
+    if (!rb_ok) {
+        fprintf(stderr, "FAIL: rollback data mismatch!\n");
         return 1;
     }
     printf("=== SCULPT_OPENZFS_2_4_5_TEST_PASSED ===\n");
@@ -395,7 +495,10 @@ int main(int argc, char **argv) {
             printf("  zfs_sculpt create <pool> <vdev-file> [size-mb]\n");
             printf("  zfs_sculpt status <pool> <vdev-file>\n");
             printf("  zfs_sculpt dataset-create <pool/ds> <vdev-file>\n");
+            printf("  zfs_sculpt compress <pool/ds> <lz4|zstd|off> <vdev-file>\n");
             printf("  zfs_sculpt snapshot <pool/ds> <snapname> <vdev-file>\n");
+            printf("  zfs_sculpt clone <pool/ds@snap> <pool/newclone> <vdev-file>\n");
+            printf("  zfs_sculpt rollback <pool/ds> <snapname> <vdev-file>\n");
             printf("  zfs_sculpt write <pool/ds> <vdev-file> <filename> <text>\n");
             printf("  zfs_sculpt read <pool/ds[@snap]> <vdev-file> <filename>\n");
             printf("  zfs_sculpt ls <pool/ds[@snap]> <vdev-file>\n");
@@ -414,7 +517,11 @@ int main(int argc, char **argv) {
             rc = 1;
         } else {
             nvlist_t *nvroot = make_file_vdev_nvroot(argv[3]);
-            rc = spa_create(argv[2], nvroot, NULL, NULL, NULL);
+            nvlist_t *props = fnvlist_alloc();
+            fnvlist_add_uint64(props, "feature@lz4_compress", 0);
+            fnvlist_add_uint64(props, "feature@zstd_compress", 0);
+            rc = spa_create(argv[2], nvroot, props, NULL, NULL);
+            fnvlist_free(props);
             fnvlist_free(nvroot);
             if (rc == 0) {
                 print_pool_status(argv[2]);
@@ -437,6 +544,19 @@ int main(int argc, char **argv) {
             rc = dmu_objset_create(argv[2], DMU_OST_OTHER, 0, NULL, NULL, NULL);
             (void)spa_export(pool, NULL, B_TRUE, B_FALSE);
         }
+    } else if (strcmp(argv[1], "compress") == 0 && argc >= 5) {
+        char pool[128];
+        const char *slash = strchr(argv[2], '/');
+        size_t plen = slash ? (size_t)(slash - argv[2]) : strlen(argv[2]);
+        snprintf(pool, sizeof(pool), "%.*s", (int)plen, argv[2]);
+        uint64_t algo = ZIO_COMPRESS_LZ4;
+        if (strcmp(argv[3], "zstd") == 0) algo = ZIO_COMPRESS_ZSTD;
+        else if (strcmp(argv[3], "off") == 0) algo = ZIO_COMPRESS_OFF;
+        rc = import_pool_from_file(pool, argv[4]);
+        if (rc == 0) {
+            rc = dsl_prop_set_int(argv[2], "compression", ZPROP_SRC_LOCAL, algo);
+            (void)spa_export(pool, NULL, B_TRUE, B_FALSE);
+        }
     } else if (strcmp(argv[1], "snapshot") == 0 && argc >= 5) {
         char pool[128];
         const char *slash = strchr(argv[2], '/');
@@ -445,6 +565,33 @@ int main(int argc, char **argv) {
         rc = import_pool_from_file(pool, argv[4]);
         if (rc == 0) {
             rc = dmu_objset_snapshot_one(argv[2], argv[3]);
+            (void)spa_export(pool, NULL, B_TRUE, B_FALSE);
+        }
+    } else if (strcmp(argv[1], "clone") == 0 && argc >= 5) {
+        char pool[128];
+        const char *sep = strpbrk(argv[2], "/@");
+        size_t plen = sep ? (size_t)(sep - argv[2]) : strlen(argv[2]);
+        snprintf(pool, sizeof(pool), "%.*s", (int)plen, argv[2]);
+        rc = import_pool_from_file(pool, argv[4]);
+        if (rc == 0) {
+            rc = dsl_dataset_clone(argv[3], argv[2]);
+            (void)spa_export(pool, NULL, B_TRUE, B_FALSE);
+        }
+    } else if (strcmp(argv[1], "rollback") == 0 && argc >= 5) {
+        char pool[128];
+        const char *slash = strchr(argv[2], '/');
+        size_t plen = slash ? (size_t)(slash - argv[2]) : strlen(argv[2]);
+        snprintf(pool, sizeof(pool), "%.*s", (int)plen, argv[2]);
+        rc = import_pool_from_file(pool, argv[4]);
+        if (rc == 0) {
+            char fullsnap[256];
+            if (strchr(argv[3], '@'))
+                snprintf(fullsnap, sizeof(fullsnap), "%s", argv[3]);
+            else
+                snprintf(fullsnap, sizeof(fullsnap), "%s@%s", argv[2], argv[3]);
+            nvlist_t *res = fnvlist_alloc();
+            rc = dsl_dataset_rollback(argv[2], fullsnap, NULL, res);
+            fnvlist_free(res);
             (void)spa_export(pool, NULL, B_TRUE, B_FALSE);
         }
     } else if (strcmp(argv[1], "write") == 0 && argc >= 6) {

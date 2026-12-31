@@ -5,8 +5,8 @@
     name = "mesa_cpu";
     pkg = "mesa_gpu-cpu";
     rawBody = ''
+      + connect | + rm | + parent
       + provides
-        + gpu
         + rom mesa_gpu.lib.so
     '';
   };

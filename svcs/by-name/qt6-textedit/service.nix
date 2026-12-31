@@ -17,8 +17,11 @@
     caps = capQuota;
     rawBody = ''
       + connect
-        + gui | + child wm
-        + fs  | + child default_fs_rw
+        + gui                 | + child wm
+        + report shape        | + child wm
+        + report clipboard    | + child wm
+        + rom clipboard       | + child wm
+        + fs                  | + child default_fs_rw
         + rom mesa_gpu.lib.so | + child mesa_cpu
     '';
   };

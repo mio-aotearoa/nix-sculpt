@@ -68,6 +68,7 @@
       + option recall_fs
       + option window_manager
       + option system_shell
+      + option system_clock
       + option black_hole
 
       + child wm_backdrop | pkg: sticks_blue_backdrop | priority: bg
@@ -82,8 +83,8 @@
           + fs  | + child default_fs_rw
 
       + child mesa_cpu | pkg: mesa_gpu-cpu
+        + connect | + rm | + parent
         + provides
-          + gpu
           + rom mesa_gpu.lib.so
 
       + child mesa_intel | pkg: mesa_gpu-intel
@@ -94,7 +95,7 @@
       + child gears_demo | pkg: mesa_gears
         + connect
           + gui | + child wm
-          + gpu | + child mesa_cpu
+          + gpu | + child black_hole
           + rom mesa_gpu.lib.so | + child mesa_cpu
 
       + child nano3d_demo | pkg: nano3d
@@ -102,20 +103,34 @@
 
       + child qt6_editor | pkg: qt6_textedit
         + connect
-          + gui | + child wm
-          + fs  | + child default_fs_rw
+          + gui                 | + child wm
+          + report shape        | + child wm
+          + report clipboard    | + child wm
+          + rom clipboard       | + child wm
+          + fs                  | + child default_fs_rw
           + rom mesa_gpu.lib.so | + child mesa_cpu
 
       + child sculpt_telegram | pkg: nixsculpt/pkg/sculpt_telegram/0.1.0
         + connect
-          + gui | + child wm
-          + fs  | + child default_fs_rw
+          + gui                 | + child wm
+          + report shape        | + child wm
+          + report clipboard    | + child wm
+          + rom clipboard       | + child wm
+          + nic                 | + child network
+          + rtc                 | + child system_clock
+          + fs                  | + child default_fs_rw
           + rom mesa_gpu.lib.so | + child mesa_cpu
 
       + child vbox7_vm | pkg: vbox7
         + connect
-          + gui | + child wm
-          + gpu | + child mesa_cpu
+          + rm                  | + parent
+          + gui                 | + child wm
+          + report shape        | + child wm
+          + report clipboard    | + child wm
+          + rom clipboard       | + child wm
+          + nic                 | + child network
+          + rtc                 | + child system_clock
+          + gpu                 | + child black_hole
           + rom mesa_gpu.lib.so | + child mesa_cpu
 
       + child file_vault | pkg: file_vault

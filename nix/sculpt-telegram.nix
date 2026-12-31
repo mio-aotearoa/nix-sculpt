@@ -30,15 +30,16 @@ let
         + device | + null
         + device | + zero
         + device | + gpu
+        + device | + rtc
         + device | + jitterentropy | name: random
         + device | + jitterentropy | name: urandom
-        + inline rtc | : 2026-12-31 00:00
       + dir pipe | + pipe
       + dir socket
         + lxip | dhcp: yes
       + dir telegram | + fs | label: rw -> / | writeable: yes
       + tar qt6_dejavusans.tar
       + tar qt6_libqgenode.tar
+      + tar qt6_libqjpeg.tar
     -
   '';
 
@@ -49,6 +50,7 @@ let
       + file_system
       + gui
       + nic
+      + rtc
       + report | label: shape
       + report | label: clipboard
       + rom    | label: clipboard
@@ -77,6 +79,7 @@ let
       + rom | label: qt6_component.lib.so
       + rom | label: qt6_dejavusans.tar
       + rom | label: qt6_libqgenode.tar
+      + rom | label: qt6_libqjpeg.tar
       + rom | label: stdcxx.lib.so
       + rom | label: vfs.lib.so
       + rom | label: vfs_gpu.lib.so
@@ -99,7 +102,11 @@ pkgs.stdenv.mkDerivation {
     binutils
     genodeQt6Tools
     genodeToolchain
+    tcl
   ];
+
+  LANG = "C.UTF-8";
+  LC_ALL = "C.UTF-8";
 
   hardeningDisable = [ "all" ];
   dontConfigure = true;
@@ -270,6 +277,12 @@ pkgs.stdenv.mkDerivation {
       echo "ERROR: Linux libc.so.6 leaked into native Genode binary!" >&2
       exit 1
     fi
+
+    # Validate runtime & config HID files against Genode's official HID schema
+    tclsh "${genodeSrc}/tool/hid" check \
+      --schema "${genodeSrc}/repos/gems/src/app/depot_deploy/pkg_runtime.hsd" \
+      "${telegramRuntime}"
+    tclsh "${genodeSrc}/tool/hid" format "${telegramConfig}" > /dev/null
 
     runHook postBuild
   '';

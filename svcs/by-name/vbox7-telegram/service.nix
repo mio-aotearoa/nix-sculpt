@@ -15,6 +15,7 @@
   dependsOn = [
     "wm"
     "mesa-cpu"
+    "black-hole"
     "audio"
     "system-clock"
     "recall-fs"
@@ -26,8 +27,16 @@
     caps = capQuota;
     rawBody = ''
       + connect
-        + gui | + child wm
-        + gpu | + child mesa_cpu
+        + rm                  | + parent
+        + gui                 | + child wm
+        + report shape        | + child wm
+        + report clipboard    | + child wm
+        + rom clipboard       | + child wm
+        + nic                 | + child network
+        + rtc                 | + child system_clock
+        + play                | + child mixer
+        + record              | + child mixer
+        + gpu                 | + child black_hole
         + rom mesa_gpu.lib.so | + child mesa_cpu
         + fs ${vmFsLabel}     | + child default_fs_rw
         + fs ${sharedFsLabel} | + child default_fs_rw

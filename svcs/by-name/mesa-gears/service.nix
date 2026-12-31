@@ -4,6 +4,7 @@
   dependsOn = [
     "wm"
     "mesa-cpu"
+    "black-hole"
   ];
   child = {
     name = "mesa_gears";
@@ -11,7 +12,7 @@
     rawBody = ''
       + connect
         + gui | + child wm
-        + gpu | + child mesa_cpu
+        + gpu | + child black_hole
         + rom mesa_gpu.lib.so | + child mesa_cpu
     '';
   };

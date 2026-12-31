@@ -179,6 +179,19 @@
               tdlibGenode = s.tdlib-genode;
             };
 
+            qt6-moc-genode = import ./nix/qt6-moc-genode.nix {
+              pkgs = final;
+              inherit (s) genodeStdenv;
+              genodeQt6Tools = s.genode-qt6-tools;
+            };
+
+            genode-native-toolchain = import ./nix/genode-native-toolchain.nix {
+              pkgs = final;
+              genodeSrc = genode;
+              genodeToolchain = s.genode-toolchain-x86;
+              sculptDesktopDepot = s.sculpt-desktop-depot;
+            };
+
             nix-genode-deps = import ./nix/nix-genode-deps.nix {
               pkgs = final;
               inherit (s) genodeStdenv;
@@ -218,6 +231,17 @@
               pkgs = final;
               inherit (s) mkGenodeQemuTest;
               zfsGenode = s.zfs-genode;
+            };
+
+            sculpt-telegram-selfhost-test = import ./nix/sculpt-telegram-selfhost-test.nix {
+              pkgs = final;
+              inherit (s) mkGenodeQemuTest;
+              genodeSrc = genode;
+              sculptDesktopDepot = s.sculpt-desktop-depot;
+              nixGenode = s.nix-genode;
+              qt6MocGenode = s.qt6-moc-genode;
+              genodeNativeToolchain = s.genode-native-toolchain;
+              tdlibGenode = s.tdlib-genode;
             };
 
             appvm-telegram = appvmLib.mkAppVm {
@@ -384,6 +408,22 @@
       templateTarget = sculpt.mkSculptTarget {
         infusions = [ (import ./templates/default/target.nix) ];
       };
+
+      mkGenodeElfCheck =
+        name: binPath:
+        pkgs.runCommand "check-${name}"
+          {
+            nativeBuildInputs = with pkgs; [
+              binutils
+              python3
+            ];
+          }
+          ''
+            python3 "${./scripts/check-genode-elf.py}" \
+              "${binPath}" \
+              "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
+            touch "$out"
+          '';
     in
     {
       overlays.default = overlay;
@@ -429,6 +469,8 @@
           hello-goa
           tdlib-genode
           sculpt-telegram
+          qt6-moc-genode
+          genode-native-toolchain
           nix-genode-deps
           nix-genode
           libzpool-genode
@@ -439,6 +481,7 @@
           ;
         sculpt-nix-selfhost-test = sculpt.sculpt-nix-selfhost-test.image;
         sculpt-zfs-test = sculpt.sculpt-zfs-test.image;
+        sculpt-telegram-selfhost-test = sculpt.sculpt-telegram-selfhost-test.image;
         default = sculpt.sculpt-desktop;
       };
 
@@ -467,6 +510,11 @@
           type = "app";
           program = "${sculpt.sculpt-zfs-test.runner}/bin/sculpt-zfs-test";
           meta.description = "Boot Sculpt OS (base-hw) in QEMU and run native OpenZFS 2.4.5 pool/dataset/snapshot/import self-test";
+        };
+        sculpt-telegram-selfhost-test = {
+          type = "app";
+          program = "${sculpt.sculpt-telegram-selfhost-test.runner}/bin/sculpt-telegram-selfhost-test";
+          meta.description = "Boot Sculpt OS (base-hw) in QEMU and compile + run sculpt-telegram natively on Sculpt OS with GCC 14.2, Qt6 moc, and Nix 2.35";
         };
         gen-ports-lock = {
           type = "app";
@@ -536,70 +584,15 @@
         };
 
         sculpt-telegram-runtime = sculpt.sculpt-telegram.validatedRuntime;
-
-        sculpt-telegram-elf =
-          pkgs.runCommand "check-sculpt-telegram-elf"
-            {
-              nativeBuildInputs = with pkgs; [
-                binutils
-                python3
-              ];
-            }
-            ''
-              python3 "${./scripts/check-genode-elf.py}" \
-                "${sculpt.sculpt-telegram}/bin/sculpt_telegram" \
-                "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
-              touch "$out"
-            '';
+        sculpt-telegram-elf = mkGenodeElfCheck "sculpt-telegram-elf" "${sculpt.sculpt-telegram}/bin/sculpt_telegram";
+        qt6-moc-genode-elf = mkGenodeElfCheck "qt6-moc-genode-elf" "${sculpt.qt6-moc-genode}/bin/moc";
 
         nix-genode-runtime = sculpt.nix-genode.validatedRuntime;
-
-        nix-genode-elf =
-          pkgs.runCommand "check-nix-genode-elf"
-            {
-              nativeBuildInputs = with pkgs; [
-                binutils
-                python3
-              ];
-            }
-            ''
-              python3 "${./scripts/check-genode-elf.py}" \
-                "${sculpt.nix-genode}/bin/nix" \
-                "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
-              touch "$out"
-            '';
+        nix-genode-elf = mkGenodeElfCheck "nix-genode-elf" "${sculpt.nix-genode}/bin/nix";
 
         zfs-genode-runtime = sculpt.zfs-genode.validatedRuntime;
-
-        zfs-genode-elf =
-          pkgs.runCommand "check-zfs-genode-elf"
-            {
-              nativeBuildInputs = with pkgs; [
-                binutils
-                python3
-              ];
-            }
-            ''
-              python3 "${./scripts/check-genode-elf.py}" \
-                "${sculpt.zfs-genode}/bin/zfs_sculpt" \
-                "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
-              touch "$out"
-            '';
-
-        vfs-zfs-elf =
-          pkgs.runCommand "check-vfs-zfs-elf"
-            {
-              nativeBuildInputs = with pkgs; [
-                binutils
-                python3
-              ];
-            }
-            ''
-              python3 "${./scripts/check-genode-elf.py}" \
-                "${sculpt.vfs-zfs-genode}/lib/vfs_zfs.lib.so" \
-                "${sculpt.sculpt-desktop-depot}/depot/genodelabs/bin/x86_64"
-              touch "$out"
-            '';
+        zfs-genode-elf = mkGenodeElfCheck "zfs-genode-elf" "${sculpt.zfs-genode}/bin/zfs_sculpt";
+        vfs-zfs-elf = mkGenodeElfCheck "vfs-zfs-elf" "${sculpt.vfs-zfs-genode}/lib/vfs_zfs.lib.so";
       };
 
       devShells.${system}.default = pkgs.mkShell {

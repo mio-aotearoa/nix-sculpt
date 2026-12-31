@@ -21,8 +21,9 @@ See [docs/literature-research.md](docs/literature-research.md) for the backgroun
    - Cross-compiles **real upstream OpenZFS 2.4.5** (`libzpool` SPA/DMU/DSL/ZAP/ARC/ZIO + `libnvpair` + `libicp` + `libzstd` + `libzutil` + `libspl` + `libavl` + `libtpool` + `libunicode` + `libuutil`) directly from `pkgs.zfs.src` with a minimal Genode short-I/O & RAM-vdev patch (`patches/openzfs-genode-short-io.patch`) and standalone Genode XDR/SPL compatibility glue (`nix/zfs/genode_zfs_compat.c`).
    - Ships both the native `zfs_sculpt` CLI (`nixsculpt/pkg/zfs_sculpt/2.4.5` — pool/dataset creation, ZSTD/LZ4 compression, CoW snapshots, clones, and atomic rollback) and a **native Genode VFS plugin (`vfs_zfs.lib.so`, `packages.x86_64-linux.vfs-zfs-genode`)** mountable directly in `<vfs>` (`+ dir zfs | + zfs | vdev: /mem/tank | pool: tank | ds: tank/sculpt`), plus SixOS services `svcs/by-name/zfs` and `svcs/by-name/zfs-terminal`.
    - Verified both statically (`nix flake check`: `zfs-genode-elf`, `vfs-zfs-elf`, `zfs-genode-runtime`) and live in QEMU/KVM (`nix run .#sculpt-zfs-test`: 8-step ZSTD 16:1 compression/snapshot/clone/re-import/rollback test + pure-POSIX `vfs_zfs.lib.so` mount test on `base-hw`).
-9. **Native Telegram Desktop (Zero Linux Kernel!) & Desktop Apps** ([nix/tdlib-genode.nix](nix/tdlib-genode.nix), [patches/tdlib-genode.patch](patches/tdlib-genode.patch), [nix/sculpt-telegram.nix](nix/sculpt-telegram.nix), [examples/sculpt-telegram](examples/sculpt-telegram), [nix/appvm.nix](nix/appvm.nix)):
+9. **Native Telegram Desktop (Zero Linux Kernel!) & Self-Hosting Compilation on Sculpt OS** ([nix/tdlib-genode.nix](nix/tdlib-genode.nix), [patches/tdlib-genode.patch](patches/tdlib-genode.patch), [nix/sculpt-telegram.nix](nix/sculpt-telegram.nix), [examples/sculpt-telegram](examples/sculpt-telegram), [nix/genode-native-toolchain.nix](nix/genode-native-toolchain.nix), [nix/qt6-moc-genode.nix](nix/qt6-moc-genode.nix), [nix/sculpt-telegram-selfhost-test.nix](nix/sculpt-telegram-selfhost-test.nix), [nix/appvm.nix](nix/appvm.nix)):
    - **Native Sculpt Telegram (`sculpt-telegram` — ZERO Linux kernel, ZERO VM):** Official **Telegram TDLib 1.8.72** cross-compiled 100% from source for Genode `x86_64` (POSIX `poll()` + `vfs_pipe` + `openssl-minimal` + `zlib` + SQLite3) linked into a native **Qt 6.8.3 Widgets** desktop GUI (`ld.lib.so`, `libqgenode.lib.so`, `qt6_component.lib.so`, `vfs_lxip` DHCP TCP/IP).
+   - **Compiles natively ON Sculpt OS (`nix run .#sculpt-telegram-selfhost-test`):** Cross-compiles Genode's official native `gcc_x86` (GCC 14.2.0 C/C++) + `binutils_x86` (Binutils 2.44) + upstream Qt 6.8.3 `moc` (`qt6-moc-genode`) for `x86_64-genode`, boots `base-hw` in QEMU/KVM, runs `/bin/nix build` on Sculpt OS to `moc`, compile, link, and strip `sculpt_telegram` into `/nix/store`, and executes the freshly self-compiled `sculpt_telegram --version` live (`Qt 6.8.3 + TDLib client_id=1`).
    - **Other native Sculpt GUI apps** built 100% from source: Qt 6.8.3 (`qt6_textedit` + `qt6_base`/`libqgenode.lib.so`), `pdf_view`, `mesa_gears`, `nano3d`, `system_shell`, `cpu_load_display`, `touch_keyboard`.
    - **Optional Linux AppVM (`appvm-telegram`)** via Sculpt's native VirtualBox 7 hypervisor (`vbox7`) + declarative NixOS AppVMs (`lib.x86_64-linux.mkAppVm` / `packages.x86_64-linux.appvm-telegram`) for running unmodified upstream Linux apps (`telegram-desktop`, Firefox, etc.) when needed.
 10. **SixOS-Inspired Target & Service Composition** ([nix/sixos.nix](nix/sixos.nix), [svcs/by-name](svcs/by-name), [examples/sculpt-config/sixos-desktop.nix](examples/sculpt-config/sixos-desktop.nix)):
@@ -56,6 +57,9 @@ nix run .#sculpt-zfs-test
 
 # Build native Sculpt OS Telegram Desktop (Qt 6.8.3 + official TDLib 1.8.72 — ZERO Linux kernel!)
 nix build .#sculpt-telegram
+
+# Live QEMU/KVM test: compile & execute sculpt-telegram natively ON Sculpt OS (GCC 14.2 + Qt6 moc + Nix 2.35)
+nix run .#sculpt-telegram-selfhost-test
 
 # Build the optional NixOS VirtualBox 7 AppVM (machine.vdi + machine.vbox7 for vbox7)
 nix build .#appvm-telegram

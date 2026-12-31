@@ -144,7 +144,7 @@ let
 
       for _ in $(seq 1 ${toString timeoutSeconds}); do
         if [ -f "$TMP_DIR/serial.log" ]; then
-          if grep -qE 'exited with exit value [1-9]' "$TMP_DIR/serial.log"; then
+          if grep -qE 'exited with exit value [1-9]|Error: illegal (READ|WRITE)' "$TMP_DIR/serial.log"; then
             sleep 1
             break
           fi

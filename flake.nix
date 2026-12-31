@@ -43,6 +43,21 @@
         inherit pkgs;
       };
 
+      tdlib-genode = import ./nix/tdlib-genode.nix {
+        inherit pkgs;
+        genodeToolchain = genode-toolchain-x86;
+        sculptDepot = sculpt-desktop-depot;
+      };
+
+      sculpt-telegram = import ./nix/sculpt-telegram.nix {
+        inherit pkgs;
+        genodeSrc = genode;
+        genodeToolchain = genode-toolchain-x86;
+        genodeQt6Tools = genode-qt6-tools;
+        sculptDepot = sculpt-desktop-depot;
+        tdlibGenode = tdlib-genode;
+      };
+
       appvmLib = import ./nix/appvm.nix {
         inherit pkgs nixpkgs system;
       };
@@ -141,6 +156,7 @@
         sculptDepot = sculpt-desktop-depot;
         extraScope = {
           helloGoa = hello-goa;
+          sculptTelegram = sculpt-telegram;
         };
       };
 
@@ -201,6 +217,7 @@
           specialArgs = {
             sculptDesktopDepot = sculpt-desktop-depot;
             helloGoa = hello-goa;
+            sculptTelegram = sculpt-telegram;
           };
           modules = [ ./examples/sculpt-config/desktop.nix ];
         };
@@ -287,6 +304,8 @@
           sculpt-desktop
           sculpt-rebuild
           hello-goa
+          tdlib-genode
+          sculpt-telegram
           appvm-telegram
           ;
         goa = goaLib.goa;

@@ -13,6 +13,7 @@
   goaLib,
   sculptDesktopDepot,
   helloGoa,
+  sculptTelegram,
   ...
 }:
 
@@ -105,6 +106,12 @@
           + fs  | + child default_fs_rw
           + rom mesa_gpu.lib.so | + child mesa_cpu
 
+      + child sculpt_telegram | pkg: nixsculpt/pkg/sculpt_telegram/0.1.0
+        + connect
+          + gui | + child wm
+          + fs  | + child default_fs_rw
+          + rom mesa_gpu.lib.so | + child mesa_cpu
+
       + child vbox7_vm | pkg: vbox7
         + connect
           + gui | + child wm
@@ -168,7 +175,10 @@
       };
     };
 
-    # Also bundle our custom Goa-built package into the generation's depot
-    packages = [ helloGoa ];
+    # Also bundle our custom Goa-built and native Qt6+TDLib Telegram packages into the depot
+    packages = [
+      helloGoa
+      sculptTelegram
+    ];
   };
 }

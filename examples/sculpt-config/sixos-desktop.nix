@@ -21,6 +21,7 @@
     "acpi-support"
     "black-hole"
     "hello-goa"
+    "sculpt-telegram"
   ];
 
   # Deeply infuse individual service parameters without module boilerplate:

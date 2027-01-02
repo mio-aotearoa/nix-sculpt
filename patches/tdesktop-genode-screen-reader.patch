@@ -1,0 +1,11 @@
+--- a/Telegram/lib_base/base/screen_reader_state.cpp
++++ b/Telegram/lib_base/base/screen_reader_state.cpp
+@@ -17,6 +17,8 @@
+ 	static auto instance = Platform::MacScreenReaderState();
+ #elif defined(Q_OS_WIN) // Q_OS_MACOS
+ 	static auto instance = Platform::WinScreenReaderState();
++#elif defined(__GENODE__)
++	static GeneralScreenReaderState instance;
+ #else // Q_OS_MACOS || Q_OS_WIN
+ 	static auto instance = Platform::LinuxScreenReaderState();
+ #endif // Q_OS_MACOS || Q_OS_WIN

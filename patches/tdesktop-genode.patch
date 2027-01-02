@@ -1,0 +1,644 @@
+--- a/cmake/options.cmake
++++ b/cmake/options.cmake
+@@ -26,6 +26,8 @@ if (WIN32)
+     include(cmake/options_win.cmake)
+ elseif (APPLE)
+     include(cmake/options_mac.cmake)
++elseif (GENODE)
++    include(cmake/options_linux.cmake)
+ elseif (LINUX)
+     include(cmake/options_linux.cmake)
+ else()
+--- a/cmake/nice_target_sources.cmake
++++ b/cmake/nice_target_sources.cmake
+@@ -12,6 +12,7 @@ function(nice_target_sources target_name src_loc)
+     set(not_win_sources "")
+     set(not_mac_sources "")
+     set(not_linux_sources "")
++    set(not_genode_sources "")
+     foreach (entry ${ARGN})
+         if (${entry} STREQUAL "PRIVATE" OR ${entry} STREQUAL "PUBLIC" OR ${entry} STREQUAL "INTERFACE")
+             set(writing_now ${entry})
+@@ -20,12 +21,15 @@ function(nice_target_sources target_name src_loc)
+             if (${entry} MATCHES "(^|/)win/" OR ${entry} MATCHES "(^|/)winrc/" OR ${entry} MATCHES "(^|/)windows/" OR ${entry} MATCHES "[_\\/]win\\.")
+                 list(APPEND not_mac_sources ${full_name})
+                 list(APPEND not_linux_sources ${full_name})
++                list(APPEND not_genode_sources ${full_name})
+             elseif (${entry} MATCHES "(^|/)mac/" OR ${entry} MATCHES "(^|/)darwin/" OR ${entry} MATCHES "(^|/)osx/" OR ${entry} MATCHES "[_\\/]mac\\." OR ${entry} MATCHES "[_\\/]darwin\\." OR ${entry} MATCHES "[_\\/]osx\\.")
+                 list(APPEND not_win_sources ${full_name})
+                 list(APPEND not_linux_sources ${full_name})
++                list(APPEND not_genode_sources ${full_name})
+             elseif (${entry} MATCHES "(^|/)linux/" OR ${entry} MATCHES "[_\\/]linux\\.")
+                 list(APPEND not_win_sources ${full_name})
+                 list(APPEND not_mac_sources ${full_name})
++                list(APPEND not_genode_sources ${full_name})
+             elseif (${entry} MATCHES "(^|/)posix/" OR ${entry} MATCHES "[_\\/]posix\\.")
+                 list(APPEND not_win_sources ${full_name})
+             endif()
+@@ -61,6 +65,9 @@ function(nice_target_sources target_name src_loc)
+     elseif (APPLE)
+         set_source_files_properties(${not_mac_sources} PROPERTIES HEADER_FILE_ONLY TRUE)
+         set_source_files_properties(${not_mac_sources} PROPERTIES SKIP_AUTOGEN TRUE)
++    elseif (GENODE)
++        set_source_files_properties(${not_genode_sources} PROPERTIES HEADER_FILE_ONLY TRUE)
++        set_source_files_properties(${not_genode_sources} PROPERTIES SKIP_AUTOGEN TRUE)
+     elseif (LINUX)
+         set_source_files_properties(${not_linux_sources} PROPERTIES HEADER_FILE_ONLY TRUE)
+         set_source_files_properties(${not_linux_sources} PROPERTIES SKIP_AUTOGEN TRUE)
+--- a/cmake/external/CMakeLists.txt
++++ b/cmake/external/CMakeLists.txt
+@@ -18,7 +18,7 @@ if (add_cld3_library)
+     add_checked_subdirectory(cld3)
+ endif()
+ add_checked_subdirectory(crash_reports)
+-if (LINUX)
++if (LINUX AND NOT GENODE)
+     add_checked_subdirectory(dispatch)
+ endif()
+ add_checked_subdirectory(expected)
+@@ -37,6 +37,8 @@ add_checked_subdirectory(lz4)
+ add_checked_subdirectory(minizip)
+ add_checked_subdirectory(openal)
+-add_checked_subdirectory(openh264)
++if (NOT GENODE)
++    add_checked_subdirectory(openh264)
++endif()
+ add_checked_subdirectory(openssl)
+ add_checked_subdirectory(opus)
+ if (DESKTOP_APP_USE_PANGO)
+@@ -57,9 +61,16 @@ add_checked_subdirectory(tmarkdown)
+ add_checked_subdirectory(tmath)
+ add_checked_subdirectory(tmc)
+ add_checked_subdirectory(ton)
+ add_checked_subdirectory(variant)
+-add_checked_subdirectory(vpx)
++if (NOT GENODE)
++    add_checked_subdirectory(vpx)
++endif()
+ add_checked_subdirectory(wallet_engine)
+-add_checked_subdirectory(webrtc)
++if (NOT GENODE)
++    add_checked_subdirectory(webrtc)
++else()
++    add_library(external_webrtc INTERFACE IMPORTED GLOBAL)
++    add_library(desktop-app::external_webrtc ALIAS external_webrtc)
++endif()
+ add_checked_subdirectory(xxhash)
+ add_checked_subdirectory(zlib)
+--- a/cmake/external/qt/package.cmake
++++ b/cmake/external/qt/package.cmake
+@@ -51,6 +51,28 @@ if (NOT DESKTOP_APP_USE_PACKAGED)
+     list(APPEND CMAKE_PREFIX_PATH ${qt_loc} ${libs_loc}/local)
+ endif()
+ 
++if (GENODE)
++    set(QT_VERSION_MAJOR 6)
++    set(QT_VERSION 6.8.3)
++    set(Qt6_VERSION_MAJOR 6)
++    set(Qt6_VERSION_MINOR 8)
++    set(Qt6_VERSION_PATCH 3)
++    set(Qt6Core_VERSION_MAJOR 6)
++    set(Qt6Core_VERSION_MINOR 8)
++    set(Qt6Core_VERSION_PATCH 3)
++    add_executable(Qt6::moc IMPORTED GLOBAL)
++    set_target_properties(Qt6::moc PROPERTIES IMPORTED_LOCATION "${GENODE_QT6_TOOLS}/libexec/moc")
++    add_executable(Qt6::rcc IMPORTED GLOBAL)
++    set_target_properties(Qt6::rcc PROPERTIES IMPORTED_LOCATION "${GENODE_QT6_TOOLS}/libexec/rcc")
++    add_executable(Qt6::uic IMPORTED GLOBAL)
++    set_target_properties(Qt6::uic PROPERTIES IMPORTED_LOCATION "${GENODE_QT6_TOOLS}/libexec/uic")
++    add_library(Qt6::Core INTERFACE IMPORTED GLOBAL)
++    set_target_properties(Qt6::Core PROPERTIES INTERFACE_QT_MAJOR_VERSION 6)
++    set_property(GLOBAL PROPERTY AUTOGEN_SOURCE_GROUP "(gen)")
++    set_property(GLOBAL PROPERTY AUTOGEN_TARGETS_FOLDER "(gen)")
++    return()
++endif()
++
+ find_package(QT NAMES Qt6 COMPONENTS Core REQUIRED)
+ 
+ if (NOT LINUX AND NOT DESKTOP_APP_USE_PACKAGED AND NOT qt_requested EQUAL QT_VERSION)
+--- a/cmake/external/qt/CMakeLists.txt
++++ b/cmake/external/qt/CMakeLists.txt
+@@ -9,6 +9,51 @@ add_library(desktop-app::external_qt ALIAS external_qt)
+ 
+ add_subdirectory(qt_static_plugins)
+ 
++if (GENODE)
++    target_include_directories(external_qt SYSTEM
++    INTERFACE
++        "${GENODE_QT6_API}/include"
++        "${GENODE_QT6_API}/include/QtCore"
++        "${GENODE_QT6_API}/include/QtGui"
++        "${GENODE_QT6_API}/include/QtOpenGL"
++        "${GENODE_QT6_API}/include/QtWidgets"
++        "${GENODE_QT6_API}/include/QtOpenGLWidgets"
++        "${GENODE_QT6_API}/include/QtNetwork"
++        "${GENODE_QT6_API}/include/QtSvg"
++        "${GENODE_QT6_API}/include/QtCore/6.8.3"
++        "${GENODE_QT6_API}/include/QtCore/6.8.3/QtCore"
++        "${GENODE_QT6_API}/include/QtGui/6.8.3"
++        "${GENODE_QT6_API}/include/QtGui/6.8.3/QtGui"
++        "${GENODE_QT6_API}/include/QtWidgets/6.8.3"
++        "${GENODE_QT6_API}/include/QtWidgets/6.8.3/QtWidgets"
++        "${GENODE_QT6_API}/mkspecs/genode-x86_64-g++"
++    )
++    target_compile_definitions(external_qt
++    INTERFACE
++        _REENTRANT
++        QT_NO_DEBUG
++        QT_CORE_LIB
++        QT_GUI_LIB
++        QT_OPENGL_LIB
++        QT_WIDGETS_LIB
++        QT_OPENGLWIDGETS_LIB
++        QT_NETWORK_LIB
++        QT_SVG_LIB
++    )
++    target_link_libraries(external_qt
++    INTERFACE
++        "${GENODE_QT6_SVG_LIB}"
++        "${GENODE_QT6_BIN}/libQt6Widgets.lib.so"
++        "${GENODE_QT6_BIN}/libQt6OpenGLWidgets.lib.so"
++        "${GENODE_QT6_BIN}/libQt6OpenGL.lib.so"
++        "${GENODE_QT6_BIN}/libQt6Gui.lib.so"
++        "${GENODE_QT6_BIN}/libQt6Network.lib.so"
++        "${GENODE_QT6_BIN}/libQt6Core.lib.so"
++        "${GENODE_QT6_COMP_BIN}/qt6_component.lib.so"
++    )
++    return()
++endif()
++
+ if (DESKTOP_APP_USE_PACKAGED)
+     target_link_libraries(external_qt
+     INTERFACE
+--- a/Telegram/codegen/CMakeLists.txt
++++ b/Telegram/codegen/CMakeLists.txt
+@@ -1,4 +1,14 @@
++if (GENODE)
++    foreach (tool codegen_emoji codegen_lang codegen_style)
++        add_executable(${tool} IMPORTED GLOBAL)
++        set_target_properties(${tool} PROPERTIES
++            IMPORTED_LOCATION "${TDESKTOP_HOST_CODEGEN_DIR}/${tool}"
++        )
++    endforeach()
++    return()
++endif()
++
+ add_subdirectory(codegen/common)
+ add_subdirectory(codegen/emoji)
+ add_subdirectory(codegen/lang)
+ add_subdirectory(codegen/style)
+--- a/Telegram/lib_base/CMakeLists.txt
++++ b/Telegram/lib_base/CMakeLists.txt
+@@ -267,6 +267,10 @@ target_link_libraries(lib_base
+     desktop-app::external_xxhash
+ )
+ 
++if (GENODE)
++    target_sources(lib_base PRIVATE "${GENODE_PLATFORM_DIR}/base_genode.cpp")
++endif()
++
+ if (LINUX)
+     find_package(KF${QT_VERSION_MAJOR}WindowSystem 6.28 QUIET)
+ 
+--- a/Telegram/lib_ui/CMakeLists.txt
++++ b/Telegram/lib_ui/CMakeLists.txt
+@@ -390,6 +390,10 @@ else()
+     )
+ endif()
+ 
++if (GENODE)
++    target_sources(lib_ui PRIVATE "${GENODE_PLATFORM_DIR}/ui_genode.cpp")
++endif()
++
+ target_include_directories(lib_ui
+ PUBLIC
+     ${src_loc}
+--- a/Telegram/lib_spellcheck/CMakeLists.txt
++++ b/Telegram/lib_spellcheck/CMakeLists.txt
+@@ -111,6 +111,10 @@ if (LINUX AND system_spellchecker)
+     )
+ endif()
+ 
++if (GENODE)
++    target_sources(lib_spellcheck PRIVATE "${GENODE_PLATFORM_DIR}/spellcheck_genode.cpp")
++endif()
++
+ target_include_directories(lib_spellcheck
+ PUBLIC
+     ${src_loc}
+--- a/Telegram/lib_webview/CMakeLists.txt
++++ b/Telegram/lib_webview/CMakeLists.txt
+@@ -55,6 +55,8 @@ target_link_libraries(lib_webview
+ 
+ if (WIN32)
+     nuget_add_webview(lib_webview)
++elseif (GENODE)
++    target_sources(lib_webview PRIVATE "${GENODE_PLATFORM_DIR}/webview_genode.cpp")
+ elseif (LINUX)
+     include(${cmake_helpers_loc}/external/glib/generate_dbus.cmake)
+     generate_dbus(lib_webview org.desktop_app.GtkIntegration.Webview. Webview ${src_loc}/webview/platform/linux/webview_linux_interface.xml)
+--- a/Telegram/lib_webrtc/CMakeLists.txt
++++ b/Telegram/lib_webrtc/CMakeLists.txt
+@@ -7,6 +7,27 @@ add_library(lib_webrtc OBJECT)
+ add_library(desktop-app::lib_webrtc ALIAS lib_webrtc)
+ init_target(lib_webrtc)
+ 
++if (GENODE)
++    get_filename_component(src_loc . REALPATH)
++    target_precompile_headers(lib_webrtc PRIVATE ${src_loc}/webrtc/webrtc_pch.h)
++    nice_target_sources(lib_webrtc ${src_loc}
++    PRIVATE
++        webrtc/webrtc_device_resolver.cpp
++        webrtc/webrtc_device_resolver.h
++        webrtc/webrtc_environment.cpp
++        webrtc/webrtc_environment.h
++    )
++    target_sources(lib_webrtc PRIVATE "${GENODE_PLATFORM_DIR}/webrtc_genode.cpp")
++    target_include_directories(lib_webrtc PUBLIC ${src_loc})
++    target_link_libraries(lib_webrtc
++    PUBLIC
++        desktop-app::lib_base
++        desktop-app::lib_ffmpeg
++        desktop-app::external_qt
++    )
++    return()
++endif()
++
+ get_filename_component(src_loc . REALPATH)
+ 
+ target_precompile_headers(lib_webrtc PRIVATE ${src_loc}/webrtc/webrtc_pch.h)
+--- a/Telegram/cmake/lib_tgcalls.cmake
++++ b/Telegram/cmake/lib_tgcalls.cmake
+@@ -9,6 +9,23 @@ add_library(tdesktop::lib_tgcalls ALIAS lib_tgcalls)
+ set(tgcalls_dir ${third_party_loc}/tgcalls)
+ set(tgcalls_loc ${tgcalls_dir}/tgcalls)
+ 
++if (GENODE)
++    nice_target_sources(lib_tgcalls ${tgcalls_loc}
++    PRIVATE
++        Instance.cpp
++        Instance.h
++        desktop_capturer/DesktopCaptureSource.cpp
++        desktop_capturer/DesktopCaptureSource.h
++    )
++    target_sources(lib_tgcalls PRIVATE "${GENODE_PLATFORM_DIR}/tgcalls_genode.cpp")
++    target_include_directories(lib_tgcalls
++    PUBLIC
++        ${tgcalls_dir}
++        ${tgcalls_loc}
++    )
++    return()
++endif()
++
+ nice_target_sources(lib_tgcalls ${tgcalls_loc}
+ PRIVATE
+     Instance.cpp
+--- a/Telegram/cmake/lib_fido2.cmake
++++ b/Telegram/cmake/lib_fido2.cmake
+@@ -9,6 +9,12 @@
+ # On Windows it serves only systems without webauthn.dll (Win7/8/8.1,
+ # Win10 < 1903); winhello.c is left out.
+ 
++if (GENODE)
++    add_library(lib_fido2 INTERFACE IMPORTED GLOBAL)
++    add_library(tdesktop::lib_fido2 ALIAS lib_fido2)
++    return()
++endif()
++
+ if (DESKTOP_APP_USE_PACKAGED)
+     find_package(PkgConfig)
+     if (PkgConfig_FOUND)
+--- a/Telegram/cmake/td_webauthn.cmake
++++ b/Telegram/cmake/td_webauthn.cmake
+@@ -42,6 +42,16 @@ elseif (APPLE)
+     PRIVATE
+         desktop-app::lib_base
+         desktop-app::lib_crl
++    )
++elseif (GENODE)
++    target_sources(td_webauthn
++    PRIVATE
++        "${GENODE_PLATFORM_DIR}/cable_scanner_genode.cpp"
++    )
++    target_link_libraries(td_webauthn
++    PRIVATE
++        desktop-app::lib_base
++        desktop-app::lib_crl
+     )
+ else()
+     nice_target_sources(td_webauthn ${src_loc}
+--- a/Telegram/CMakeLists.txt
++++ b/Telegram/CMakeLists.txt
+@@ -3144,6 +3144,12 @@ elseif (APPLE)
+             COMMAND cp ${CRASHPAD_HANDLER} $<TARGET_FILE_DIR:Telegram>/../Helpers/
+         )
+     endif()
++elseif (GENODE)
++    nice_target_sources(Telegram ${res_loc}
++    PRIVATE
++        qrc/telegram/bot_webview_shell.qrc
++    )
++    target_sources(Telegram PRIVATE "${GENODE_PLATFORM_DIR}/telegram_genode.cpp")
+ else()
+     nice_target_sources(Telegram ${res_loc}
+     PRIVATE
+--- a/Telegram/ThirdParty/widget-sandbox/packages/desktop/sandbox/include/twidget/json.h
++++ b/Telegram/ThirdParty/widget-sandbox/packages/desktop/sandbox/include/twidget/json.h
+@@ -170,7 +170,7 @@
+ #if defined(_WIN32)
+         static const _locale_t c = _create_locale(LC_NUMERIC, "C");
+         return _strtod_l(text, nullptr, c);
+-#elif defined(__ANDROID__)
++#elif defined(__ANDROID__) || defined(__GENODE__)
+         return std::strtod(text, nullptr); // bionic: LC_NUMERIC is always "C"
+ #else
+         static const locale_t c = newlocale(LC_NUMERIC_MASK, "C", (locale_t)0);
+--- a/Telegram/cmake/lib_zxcvbn.cmake
++++ b/Telegram/cmake/lib_zxcvbn.cmake
+@@ -45,21 +45,28 @@
+ )
+ list(TRANSFORM zxcvbn_words PREPEND ${zxcvbn_loc}/)
+ 
+-add_executable(zxcvbn_dictgen ${zxcvbn_loc}/dict-generate.cpp)
+-init_target(zxcvbn_dictgen "(codegen)")
+-target_compile_features(zxcvbn_dictgen PRIVATE cxx_std_11)
+-if (MSVC)
+-    target_link_libraries(zxcvbn_dictgen PRIVATE lib_zxcvbn_warnings_off)
++if (GENODE)
++    add_executable(zxcvbn_dictgen IMPORTED GLOBAL)
++    set_target_properties(zxcvbn_dictgen PROPERTIES IMPORTED_LOCATION "${GENODE_ZXCVBN_DICTGEN}")
++    add_executable(zxcvbn_translit IMPORTED GLOBAL)
++    set_target_properties(zxcvbn_translit PROPERTIES IMPORTED_LOCATION "${GENODE_ZXCVBN_TRANSLIT}")
+ else()
+-    target_compile_options(zxcvbn_dictgen PRIVATE -w)
+-endif()
++    add_executable(zxcvbn_dictgen ${zxcvbn_loc}/dict-generate.cpp)
++    init_target(zxcvbn_dictgen "(codegen)")
++    target_compile_features(zxcvbn_dictgen PRIVATE cxx_std_11)
++    if (MSVC)
++        target_link_libraries(zxcvbn_dictgen PRIVATE lib_zxcvbn_warnings_off)
++    else()
++        target_compile_options(zxcvbn_dictgen PRIVATE -w)
++    endif()
+ 
+-add_executable(zxcvbn_translit
+-    ${src_loc}/_other/zxcvbn_translit.cpp
+-    ${src_loc}/ui/passcode_strength_translit.cpp
+-)
+-init_target(zxcvbn_translit "(codegen)")
+-target_include_directories(zxcvbn_translit PRIVATE ${src_loc})
++    add_executable(zxcvbn_translit
++        ${src_loc}/_other/zxcvbn_translit.cpp
++        ${src_loc}/ui/passcode_strength_translit.cpp
++    )
++    init_target(zxcvbn_translit "(codegen)")
++    target_include_directories(zxcvbn_translit PRIVATE ${src_loc})
++endif()
+ 
+ # The generator drops every word with a byte above 0x7F, so the Cyrillic lists
+ # are transliterated first, by the table the estimator itself applies.
+--- a/Telegram/lib_ui/ui/accessible/ui_accessible_widget.cpp
++++ b/Telegram/lib_ui/ui/accessible/ui_accessible_widget.cpp
+@@ -371,20 +371,24 @@
+ 
+ QList<QAccessible::Attribute> Widget::attributeKeys() const {
+ 	auto result = QList<QAccessible::Attribute>();
++#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+ 	if (rp()->accessibilityOrientation().has_value()) {
+ 		result.append(QAccessible::Attribute::Orientation);
+ 	}
++#endif
+ 	return result;
+ }
+ 
+ QVariant Widget::attributeValue(QAccessible::Attribute key) const {
++#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+ 	if (key == QAccessible::Attribute::Orientation) {
+ 		if (const auto orientation = rp()->accessibilityOrientation()) {
+ 			// Plain int by design: the UIA bridge reads this back with
+ 			// QVariant::toInt(), and Qt::Orientation isn't a registered
+ 			// metatype here - QVariant::fromValue() of it wouldn't round-trip.
+ 			return int(*orientation);
+ 		}
+ 	}
++#endif
+ 	return QVariant();
+ }
+--- a/Telegram/SourceFiles/core/update_checker.cpp
++++ b/Telegram/SourceFiles/core/update_checker.cpp
+@@ -45,10 +45,12 @@
+ #include <ksandbox.h>
+ 
+ #if !defined Q_OS_WIN && !defined Q_OS_MACOS
+-#include "base/platform/linux/base_linux_xdp_utilities.h"
+ #include "platform/linux/update_install_linux.h"
++#ifndef __GENODE__
++#include "base/platform/linux/base_linux_xdp_utilities.h"
+ 
+ #include <flatpakportal/flatpakportal.hpp>
++#endif // !__GENODE__
+ #elif defined Q_OS_MACOS // !Q_OS_WIN && !Q_OS_MACOS
+ #include "platform/mac/update_install_mac.h"
+ #else // Q_OS_MACOS
+@@ -80,7 +82,7 @@
+ // 64-bit (base << 32 | counter) version. 0x7FFFFFFF is the alpha marker.
+ constexpr auto kVersionFileCanaryMarker = quint32(0x7FFFFFFE);
+ 
+-#if !defined Q_OS_WIN && !defined Q_OS_MACOS
++#if !defined Q_OS_WIN && !defined Q_OS_MACOS && !defined __GENODE__
+ constexpr auto kFlatpakPortalService = "org.freedesktop.portal.Flatpak";
+ constexpr auto kFlatpakPortalObjectPath = "/org/freedesktop/portal/Flatpak";
+ constexpr auto kFlatpakUpdated = "/app/.updated"_cs;
+@@ -107,7 +109,7 @@
+ 
+ using Loader = MTP::AbstractDedicatedLoader;
+ 
+-#if !defined Q_OS_WIN && !defined Q_OS_MACOS
++#if !defined Q_OS_WIN && !defined Q_OS_MACOS && !defined __GENODE__
+ using namespace gi::repository;
+ namespace GObject = gi::repository::GObject;
+ #endif // !Q_OS_WIN && !Q_OS_MACOS
+@@ -270,7 +272,7 @@
+ 
+ };
+ 
+-#if !defined Q_OS_WIN && !defined Q_OS_MACOS
++#if !defined Q_OS_WIN && !defined Q_OS_MACOS && !defined __GENODE__
+ class FlatpakChecker : public Checker {
+ public:
+ 	FlatpakChecker(bool testing);
+@@ -1385,7 +1387,7 @@
+ 	return {};
+ }
+ 
+-#if !defined Q_OS_WIN && !defined Q_OS_MACOS
++#if !defined Q_OS_WIN && !defined Q_OS_MACOS && !defined __GENODE__
+ FlatpakChecker::FlatpakChecker(bool testing)
+ : Checker(testing) {
+ 	using namespace gi::repository;
+@@ -1822,7 +1824,7 @@
+ 	}
+ 
+ 	if (KSandbox::isFlatpak()) {
+-#if !defined Q_OS_WIN && !defined Q_OS_MACOS
++#if !defined Q_OS_WIN && !defined Q_OS_MACOS && !defined __GENODE__
+ 		if (!_flatpakImplementation.checker) {
+ 			startImplementation(
+ 				&_flatpakImplementation,
+--- a/Telegram/SourceFiles/core/websocket_client.h
++++ b/Telegram/SourceFiles/core/websocket_client.h
+@@ -9,7 +9,9 @@
+ #pragma once
+ 
+ #include <QtCore/QByteArray>
++#ifndef QT_NO_SSL
+ #include <QtNetwork/QSslSocket>
++#endif // !QT_NO_SSL
+ 
+ #include <functional>
+ 
+@@ -52,7 +54,9 @@
+ 		Closed,
+ 	};
+ 
++#ifndef QT_NO_SSL
+ 	QSslSocket _socket;
++#endif // !QT_NO_SSL
+ 	QString _host;
+ 	QString _target;
+ 	QString _subprotocol;
+--- a/Telegram/SourceFiles/core/websocket_client.cpp
++++ b/Telegram/SourceFiles/core/websocket_client.cpp
+@@ -29,6 +29,7 @@
+ } // namespace
+ 
+ WebSocketClient::WebSocketClient(QObject *parent) : QObject(parent) {
++#ifndef QT_NO_SSL
+ 	connect(&_socket, &QSslSocket::encrypted, this, [=] {
+ 		onSslConnected();
+ 	});
+@@ -43,10 +44,13 @@
+ 		&QAbstractSocket::errorOccurred,
+ 		this,
+ 		[=](QAbstractSocket::SocketError) { fail(); });
++#endif // !QT_NO_SSL
+ }
+ 
+ WebSocketClient::~WebSocketClient() {
++#ifndef QT_NO_SSL
+ 	_socket.abort();
++#endif // !QT_NO_SSL
+ }
+ 
+ void WebSocketClient::connectTo(
+@@ -62,7 +66,11 @@
+ 	_target = requestTarget;
+ 	_subprotocol = subprotocol;
+ 	_state = State::Connecting;
++#ifndef QT_NO_SSL
+ 	_socket.connectToHostEncrypted(host, quint16(port));
++#else // !QT_NO_SSL
++	fail();
++#endif // QT_NO_SSL
+ }
+ 
+ void WebSocketClient::onSslConnected() {
+@@ -93,7 +101,9 @@
+ 		request += u"Sec-WebSocket-Protocol: "_q + _subprotocol + u"\r\n"_q;
+ 	}
+ 	request += u"\r\n"_q;
++#ifndef QT_NO_SSL
+ 	_socket.write(request.toLatin1());
++#endif // !QT_NO_SSL
+ }
+ 
+ bool WebSocketClient::readUpgradeResponse() {
+@@ -137,6 +147,7 @@
+ }
+ 
+ void WebSocketClient::onReadyRead() {
++#ifndef QT_NO_SSL
+ 	if (_state == State::WaitingUpgrade) {
+ 		_incoming.append(_socket.readAll());
+ 		if (!readUpgradeResponse()) {
+@@ -154,6 +165,7 @@
+ 	if (!parseFrames()) {
+ 		fail();
+ 	}
++#endif // !QT_NO_SSL
+ }
+ 
+ bool WebSocketClient::parseFrames() {
+@@ -271,7 +283,9 @@
+ 	for (auto i = 0; i != int(length); ++i) {
+ 		frame.append(char(from[i] ^ mask[i % 4]));
+ 	}
++#ifndef QT_NO_SSL
+ 	_socket.write(frame);
++#endif // !QT_NO_SSL
+ }
+ 
+ void WebSocketClient::sendText(const QByteArray &message) {
+@@ -293,7 +307,9 @@
+ 		writeFrame(QByteArray(), kOpcodeClose);
+ 	}
+ 	_state = State::Closed;
++#ifndef QT_NO_SSL
+ 	_socket.abort();
++#endif // !QT_NO_SSL
+ }
+ 
+ void WebSocketClient::fail() {
+--- a/Telegram/SourceFiles/data/data_session.cpp
++++ b/Telegram/SourceFiles/data/data_session.cpp
+@@ -123,7 +123,9 @@
+ 		"telegram_voicechat",
+ 	};
+ 	static_assert(std::ranges::is_sorted(kExcluded));
+-	return !std::ranges::binary_search(kExcluded, std::string_view(type));
++	return !std::ranges::binary_search(
++		kExcluded,
++		std::string_view(type.constData(), type.size()));
+ }
+ 
+ 
+--- a/Telegram/SourceFiles/storage/details/storage_file_utilities.cpp
++++ b/Telegram/SourceFiles/storage/details/storage_file_utilities.cpp
+@@ -14,10 +14,12 @@
+ #include "mtproto/mtproto_auth_key.h"
+ 
+ #include <crl/crl_object_on_thread.h>
+-#include <openssl/core_names.h>
+-#include <openssl/kdf.h>
+ #include <openssl/opensslv.h>
++#include <openssl/kdf.h>
++#if OPENSSL_VERSION_NUMBER >= 0x30200000L
++#include <openssl/core_names.h>
+ #include <openssl/params.h>
++#endif // OPENSSL_VERSION_NUMBER >= 0x30200000L
+ #include <QtCore/QtEndian>
+ #include <QtCore/QSaveFile>
+ 
+--- a/Telegram/SourceFiles/storage/file_download_web.cpp
++++ b/Telegram/SourceFiles/storage/file_download_web.cpp
+@@ -182,10 +182,12 @@
+ 		_network.get(),
+ 		&QNetworkAccessManager::authenticationRequired,
+ 		fail);
++#ifndef QT_NO_SSL
+ 	QObject::connect(
+ 		_network.get(),
+ 		&QNetworkAccessManager::sslErrors,
+ 		fail);
++#endif // !QT_NO_SSL
+ }
+ 
+ WebLoadManager::~WebLoadManager() {
+
+--- a/Telegram/CMakeLists.txt
++++ b/Telegram/CMakeLists.txt
+@@ -2842,6 +2842,5 @@
+     webauthn/cable_box.h
+     webauthn/cable_ceremony.cpp
+-    webauthn/webauthn_common.cpp
+     webauthn/webauthn_common.h

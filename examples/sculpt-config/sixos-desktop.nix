@@ -22,6 +22,7 @@
     "black-hole"
     "hello-goa"
     "sculpt-telegram"
+    "sculpt-browser"
     "nix"
   ];
 
@@ -52,6 +53,7 @@
       "mesa-gears"
       "qt6-textedit"
       "sculpt-telegram"
+      "sculpt-browser"
       "nix"
       "zfs"
       "vbox7-telegram"

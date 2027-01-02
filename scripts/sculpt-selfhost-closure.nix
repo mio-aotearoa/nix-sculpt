@@ -30,6 +30,10 @@ let
       pname = "sculpt-telegram";
       pkgRef = "nixsculpt/pkg/sculpt_telegram/0.1.0";
     };
+    sculptBrowser = {
+      pname = "sculpt-browser";
+      pkgRef = "nixsculpt/pkg/sculpt_browser/0.1.0";
+    };
     nixGenode = {
       pname = "nix-genode";
       pkgRef = "nixsculpt/pkg/nix/2.35.6";
@@ -91,6 +95,7 @@ let
       "black-hole"
       "hello-goa"
       "sculpt-telegram"
+      "sculpt-browser"
       "nix"
       "zfs"
     ];

@@ -106,6 +106,7 @@
               extraScope = {
                 helloGoa = s.hello-goa;
                 sculptTelegram = s.sculpt-telegram;
+                sculptBrowser = s.sculpt-browser;
                 nixGenode = s.nix-genode;
                 zfsGenode = s.zfs-genode;
               };
@@ -179,6 +180,21 @@
               tdlibGenode = s.tdlib-genode;
             };
 
+            web-engines-genode = import ./nix/web-engines-genode.nix {
+              pkgs = final;
+              inherit (s) genodeStdenv;
+            };
+
+            litehtml-genode = s.web-engines-genode.litehtmlGenode;
+            quickjs-genode = s.web-engines-genode.quickjsGenode;
+
+            sculpt-browser = import ./nix/sculpt-browser.nix {
+              pkgs = final;
+              inherit (s) genodeStdenv;
+              litehtmlGenode = s.litehtml-genode;
+              quickjsGenode = s.quickjs-genode;
+            };
+
             qt6-moc-genode = import ./nix/qt6-moc-genode.nix {
               pkgs = final;
               inherit (s) genodeStdenv;
@@ -233,6 +249,12 @@
               zfsGenode = s.zfs-genode;
             };
 
+            sculpt-browser-test = import ./nix/sculpt-browser-test.nix {
+              pkgs = final;
+              inherit (s) mkGenodeQemuTest;
+              sculptBrowser = s.sculpt-browser;
+            };
+
             sculpt-telegram-selfhost-test = import ./nix/sculpt-telegram-selfhost-test.nix {
               pkgs = final;
               inherit (s) mkGenodeQemuTest;
@@ -282,6 +304,7 @@
                 sculptDesktopDepot = s.sculpt-desktop-depot;
                 helloGoa = s.hello-goa;
                 sculptTelegram = s.sculpt-telegram;
+                sculptBrowser = s.sculpt-browser;
                 nixGenode = s.nix-genode;
                 zfsGenode = s.zfs-genode;
               };
@@ -386,7 +409,7 @@
         '';
       };
 
-      # Target exercising all 20 SixOS services + deep infuse.nix capability route override
+      # Target exercising all 21 SixOS services + deep infuse.nix capability route override
       allServicesTarget = sculpt.mkSculptTarget {
         infusions = [
           (import ./examples/sculpt-config/sixos-desktop.nix)
@@ -399,6 +422,7 @@
               "zfs"
             ];
             svcs.sculpt-telegram.child.connect.nic.child.__assign = "network";
+            svcs.sculpt-browser.child.connect.nic.child.__assign = "network";
             svcs.nix.child.connect.nic.child.__assign = "network";
             svcs.zfs.child.connect.fs.child.__assign = "default_fs_rw";
           }
@@ -469,6 +493,9 @@
           hello-goa
           tdlib-genode
           sculpt-telegram
+          litehtml-genode
+          quickjs-genode
+          sculpt-browser
           qt6-moc-genode
           genode-native-toolchain
           nix-genode-deps
@@ -481,6 +508,7 @@
           ;
         sculpt-nix-selfhost-test = sculpt.sculpt-nix-selfhost-test.image;
         sculpt-zfs-test = sculpt.sculpt-zfs-test.image;
+        sculpt-browser-test = sculpt.sculpt-browser-test.image;
         sculpt-telegram-selfhost-test = sculpt.sculpt-telegram-selfhost-test.image;
         default = sculpt.sculpt-desktop;
       };
@@ -510,6 +538,11 @@
           type = "app";
           program = "${sculpt.sculpt-zfs-test.runner}/bin/sculpt-zfs-test";
           meta.description = "Boot Sculpt OS (base-hw) in QEMU and run native OpenZFS 2.4.5 pool/dataset/snapshot/import self-test";
+        };
+        sculpt-browser-test = {
+          type = "app";
+          program = "${sculpt.sculpt-browser-test.runner}/bin/sculpt-browser-test";
+          meta.description = "Boot Sculpt OS (base-hw) in QEMU and run native Qt6 + litehtml + QuickJS-NG + libcurl web browser self-test";
         };
         sculpt-telegram-selfhost-test = {
           type = "app";
@@ -578,13 +611,15 @@
         hid-all-services = sculpt.hid.checkHID {
           inherit pkgs;
           genodeSrc = genode;
-          name = "all-20-services-deploy";
+          name = "all-21-services-deploy";
           hidText = allServicesTarget.deployHid;
           schema = "repos/gems/src/app/depot_deploy/deploy.hsd";
         };
 
         sculpt-telegram-runtime = sculpt.sculpt-telegram.validatedRuntime;
         sculpt-telegram-elf = mkGenodeElfCheck "sculpt-telegram-elf" "${sculpt.sculpt-telegram}/bin/sculpt_telegram";
+        sculpt-browser-runtime = sculpt.sculpt-browser.validatedRuntime;
+        sculpt-browser-elf = mkGenodeElfCheck "sculpt-browser-elf" "${sculpt.sculpt-browser}/bin/sculpt_browser";
         qt6-moc-genode-elf = mkGenodeElfCheck "qt6-moc-genode-elf" "${sculpt.qt6-moc-genode}/bin/moc";
 
         nix-genode-runtime = sculpt.nix-genode.validatedRuntime;

@@ -14,6 +14,7 @@
   sculptDesktopDepot,
   helloGoa,
   sculptTelegram,
+  sculptBrowser,
   nixGenode,
   zfsGenode,
   ...
@@ -198,6 +199,20 @@ in
           };
         };
 
+        sculpt_browser = {
+          pkg = sculptBrowser.pkgRef;
+          connect = {
+            gui.child = "wm";
+            "report shape".child = "wm";
+            "report clipboard".child = "wm";
+            "rom clipboard".child = "wm";
+            nic.child = "network";
+            rtc.child = "system_clock";
+            fs.child = "default_fs_rw";
+            "rom mesa_gpu.lib.so".child = "mesa_cpu";
+          };
+        };
+
         nix_terminal = mkTerminalChild { };
 
         nix = {
@@ -346,10 +361,11 @@ in
       };
     };
 
-    # Also bundle our custom Goa-built, native Qt6+TDLib Telegram, native Nix 2.35, and native OpenZFS 2.4.5 packages
+    # Also bundle our custom Goa-built, native Qt6+TDLib Telegram, native Web Browser, native Nix 2.35, and native OpenZFS 2.4.5 packages
     packages = [
       helloGoa
       sculptTelegram
+      sculptBrowser
       nixGenode
       zfsGenode
     ];

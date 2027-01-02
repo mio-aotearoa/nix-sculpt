@@ -21,18 +21,22 @@ See [docs/literature-research.md](docs/literature-research.md) for the backgroun
    - Cross-compiles **real upstream OpenZFS 2.4.5** (`libzpool` SPA/DMU/DSL/ZAP/ARC/ZIO + `libnvpair` + `libicp` + `libzstd` + `libzutil` + `libspl` + `libavl` + `libtpool` + `libunicode` + `libuutil`) directly from `pkgs.zfs.src` with a minimal Genode short-I/O & RAM-vdev patch (`patches/openzfs-genode-short-io.patch`) and standalone Genode XDR/SPL compatibility glue (`nix/zfs/genode_zfs_compat.c`).
    - Ships both the native `zfs_sculpt` CLI (`nixsculpt/pkg/zfs_sculpt/2.4.5` — pool/dataset creation, ZSTD/LZ4 compression, CoW snapshots, clones, and atomic rollback) and a **native Genode VFS plugin (`vfs_zfs.lib.so`, `packages.x86_64-linux.vfs-zfs-genode`)** mountable directly in `<vfs>` (`+ dir zfs | + zfs | vdev: /mem/tank | pool: tank | ds: tank/sculpt`), plus SixOS services `svcs/by-name/zfs` and `svcs/by-name/zfs-terminal`.
    - Verified both statically (`nix flake check`: `zfs-genode-elf`, `vfs-zfs-elf`, `zfs-genode-runtime`) and live in QEMU/KVM (`nix run .#sculpt-zfs-test`: 8-step ZSTD 16:1 compression/snapshot/clone/re-import/rollback test + pure-POSIX `vfs_zfs.lib.so` mount test on `base-hw`).
-9. **Native Telegram Desktop (Zero Linux Kernel!) & Self-Hosting Compilation on Sculpt OS** ([nix/tdlib-genode.nix](nix/tdlib-genode.nix), [patches/tdlib-genode.patch](patches/tdlib-genode.patch), [nix/sculpt-telegram.nix](nix/sculpt-telegram.nix), [examples/sculpt-telegram](examples/sculpt-telegram), [nix/genode-native-toolchain.nix](nix/genode-native-toolchain.nix), [nix/qt6-moc-genode.nix](nix/qt6-moc-genode.nix), [nix/sculpt-telegram-selfhost-test.nix](nix/sculpt-telegram-selfhost-test.nix), [nix/appvm.nix](nix/appvm.nix)):
+9. **Native Web Browser (`sculpt-browser` — Zero Linux Kernel!)** ([nix/web-engines-genode.nix](nix/web-engines-genode.nix), [patches/quickjs-ng-genode.patch](patches/quickjs-ng-genode.patch), [nix/sculpt-browser.nix](nix/sculpt-browser.nix), [examples/sculpt-browser](examples/sculpt-browser), [svcs/by-name/sculpt-browser](svcs/by-name/sculpt-browser), [nix/sculpt-browser-test.nix](nix/sculpt-browser-test.nix)):
+   - Cross-compiles upstream **litehtml 0.10** (HTML5 Gumbo parser + CSS3 Flexbox, gradients, rounded borders, tables, media queries) and **QuickJS-NG 0.18.0** (ES2023 JavaScript engine with DOM bridge: `document.getElementById`, `querySelector`/`querySelectorAll`, `textContent`/`innerHTML`, `document.title`, `window.location`, `console.*`, `<script>`, `onclick`) directly from `pkgs.litehtml.src` and `pkgs.quickjs-ng.src` for `x86_64-genode`.
+   - Links them with native **Qt 6.8.3 Widgets** (`libqgenode.lib.so`, `qt6_component.lib.so`, `qt6_dejavusans.tar`, `qt6_libqjpeg.tar`) and **libcurl + OpenSSL + zlib** (`curl-minimal`, `openssl-minimal`, `vfs_lxip` DHCP TCP/IP) into a multi-tab Sculpt OS desktop web browser (`nixsculpt/pkg/sculpt_browser/0.1.0`) with URL bar, HTTPS badge, persistent bookmarks (`/browser/bookmarks.json`), zoom, HTML source viewer, and live QuickJS REPL DevTools drawer.
+   - Verified both statically (`nix flake check`: `sculpt-browser-elf`, `sculpt-browser-runtime`) and live in QEMU/KVM (`nix run .#sculpt-browser-test`: boots `base-hw` and executes `--self-test` covering libcurl/OpenSSL, litehtml 0.10 layout/paint/anchor-click, QuickJS-NG 0.18.0 DOM mutation, and local `file://` VFS loading).
+10. **Native Telegram Desktop (Zero Linux Kernel!) & Self-Hosting Compilation on Sculpt OS** ([nix/tdlib-genode.nix](nix/tdlib-genode.nix), [patches/tdlib-genode.patch](patches/tdlib-genode.patch), [nix/sculpt-telegram.nix](nix/sculpt-telegram.nix), [examples/sculpt-telegram](examples/sculpt-telegram), [nix/genode-native-toolchain.nix](nix/genode-native-toolchain.nix), [nix/qt6-moc-genode.nix](nix/qt6-moc-genode.nix), [nix/sculpt-telegram-selfhost-test.nix](nix/sculpt-telegram-selfhost-test.nix), [nix/appvm.nix](nix/appvm.nix)):
    - **Native Sculpt Telegram (`sculpt-telegram` — ZERO Linux kernel, ZERO VM):** Official **Telegram TDLib 1.8.72** cross-compiled 100% from source for Genode `x86_64` (POSIX `poll()` + `vfs_pipe` + `openssl-minimal` + `zlib` + SQLite3) linked into a native **Qt 6.8.3 Widgets** desktop GUI (`ld.lib.so`, `libqgenode.lib.so`, `qt6_component.lib.so`, `vfs_lxip` DHCP TCP/IP).
    - **Compiles natively ON Sculpt OS (`nix run .#sculpt-telegram-selfhost-test`):** Cross-compiles Genode's official native `gcc_x86` (GCC 14.2.0 C/C++) + `binutils_x86` (Binutils 2.44) + upstream Qt 6.8.3 `moc` (`qt6-moc-genode`) for `x86_64-genode`, boots `base-hw` in QEMU/KVM, runs `/bin/nix build` on Sculpt OS to `moc`, compile, link, and strip `sculpt_telegram` into `/nix/store`, and executes the freshly self-compiled `sculpt_telegram --version` live (`Qt 6.8.3 + TDLib client_id=1`).
    - **Other native Sculpt GUI apps** built 100% from source: Qt 6.8.3 (`qt6_textedit` + `qt6_base`/`libqgenode.lib.so`), `pdf_view`, `mesa_gears`, `nano3d`, `system_shell`, `cpu_load_display`, `touch_keyboard`.
    - **Optional Linux AppVM (`appvm-telegram`)** via Sculpt's native VirtualBox 7 hypervisor (`vbox7`) + declarative NixOS AppVMs (`lib.x86_64-linux.mkAppVm` / `packages.x86_64-linux.appvm-telegram`) for running unmodified upstream Linux apps (`telegram-desktop`, Firefox, etc.) when needed.
-10. **SixOS-Inspired Target & Service Composition** ([nix/sixos.nix](nix/sixos.nix), [svcs/by-name](svcs/by-name), [examples/sculpt-config/sixos-desktop.nix](examples/sculpt-config/sixos-desktop.nix)):
+11. **SixOS-Inspired Target & Service Composition** ([nix/sixos.nix](nix/sixos.nix), [svcs/by-name](svcs/by-name), [examples/sculpt-config/sixos-desktop.nix](examples/sculpt-config/sixos-desktop.nix)):
    - **Packages-as-Services (`svcs/by-name/<name>/service.nix`)**: Auto-discovered via isolated `lib.makeScope lib.callPackageWith` with explicit `dependsOn` service graphs and **structured Nix `connect`/`provides` attrsets** so `amjoseph/infuse.nix` can override any individual capability route (e.g. `svcs.sculpt-telegram.child.connect.nic.child.__assign = "wireguard_vpn";`), and `extraPresets` reuse service graphs and structured Nix child trees directly.
-11. **NixOS-Style Module System & Generational Updater** ([nix/modules/default.nix](nix/modules/default.nix), [nix/hid.nix](nix/hid.nix), [scripts/sculpt-rebuild.sh](scripts/sculpt-rebuild.sh)):
+12. **NixOS-Style Module System & Generational Updater** ([nix/modules/default.nix](nix/modules/default.nix), [nix/hid.nix](nix/hid.nix), [scripts/sculpt-rebuild.sh](scripts/sculpt-rebuild.sh)):
    - Also supports `evalModules`-based configurations (`sculptConfigurations.default` / `sculptConfigurations.desktop`).
    - Validates generated Sculpt 26.10 HID configs against Genode's official `deploy.hsd` schema (`tool/hid check`).
    - `sculpt-rebuild` works on both `sculptTargets.<name>` (SixOS/infuse) and `sculptConfigurations.<name>` (NixOS modules) with atomic GRUB2 generations (`build`, `vm`, `install`, `switch`, `list-generations`, `rollback`).
-12. **Package Porting via Goa** ([nix/goa.nix](nix/goa.nix), [examples/hello-goa](examples/hello-goa)): Wraps Genode's Goa SDK and provides `lib.x86_64-linux.buildGoaPackage` to compile and export Sculpt depot packages (`src/`, `bin/`, `pkg/`) against the source-built depot.
+13. **Package Porting via Goa** ([nix/goa.nix](nix/goa.nix), [examples/hello-goa](examples/hello-goa)): Wraps Genode's Goa SDK and provides `lib.x86_64-linux.buildGoaPackage` to compile and export Sculpt depot packages (`src/`, `bin/`, `pkg/`) against the source-built depot.
 
 ## Quick Start
 
@@ -54,6 +58,12 @@ nix build .#zfs-genode .#vfs-zfs-genode
 
 # Live QEMU/KVM OpenZFS test: boot Sculpt OS (base-hw) and verify ZSTD/clone/rollback + vfs_zfs.lib.so
 nix run .#sculpt-zfs-test
+
+# Build native Sculpt OS Web Browser (Qt 6.8.3 + litehtml 0.10 + QuickJS-NG 0.18 + libcurl/OpenSSL — ZERO Linux kernel!)
+nix build .#sculpt-browser
+
+# Live QEMU/KVM web browser test: boot Sculpt OS (base-hw) and verify HTML5/CSS3 layout, QuickJS-NG DOM, and libcurl/OpenSSL
+nix run .#sculpt-browser-test
 
 # Build native Sculpt OS Telegram Desktop (Qt 6.8.3 + official TDLib 1.8.72 — ZERO Linux kernel!)
 nix build .#sculpt-telegram
@@ -80,7 +90,7 @@ nix build .#hello-goa
 # Regenerate nix/ports-lock.nix after updating the pinned Genode flake input
 nix run .#gen-ports-lock
 
-# Run all flake checks (nixfmt, HID schemas for all 20 services & presets, native Genode ELF symbol audits)
+# Run all flake checks (nixfmt, HID schemas for all 21 services & presets, native Genode ELF symbol audits)
 nix flake check
 
 # Bootstrap a new declarative Sculpt OS desktop flake from our template
